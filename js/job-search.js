@@ -218,8 +218,13 @@ function uniqueJobs(jobs) {
       // extraSources: other boards carrying the same posting (e.g. Google Jobs' LinkedIn / Indeed links).
       j.sources = [{ name: j.source, url: j.url || j.sourceHome }, ...(j.extraSources || []).filter((s) => s.name !== j.source)];
     } else {
-      if (!found.sources.some((s) => s.name === j.source))
-        found.sources.push({ name: j.source, url: j.url || j.sourceHome });
+      for (let src of [{ name: j.source, url: j.url || j.sourceHome }, ...(j.extraSources || [])])
+        if (!found.sources.some((s) => s.name === src.name)) found.sources.push(src);
+      // A posting also found as a Y Combinator startup keeps its YC batch tag.
+      if (j.ycBatch && !found.ycBatch) {
+        found.ycBatch = j.ycBatch;
+        found.tags = [...new Set([...(found.tags || []), `YC ${j.ycBatch}`])];
+      }
       if ((j.description || "").length > (found.description || "").length) {
         found.description = j.description;
         found.needsDetails = false;
@@ -381,7 +386,7 @@ const EXTERNAL_BOARDS = [
   ["Google Jobs", "https://www.google.com/search"],
 ];
 // Boards whose postings are listed inside the app (the rest open as external searches).
-const LISTED_BOARDS = ["Company sites", "Job index", "Dice", "Google Jobs", "HN Who is hiring", "USAJOBS", "Himalayas", "Jooble", "Jobicy", "Arbeitnow", "Remote OK", "Remotive"];
+const LISTED_BOARDS = ["Company sites", "Y Combinator", "Job index", "Dice", "Google Jobs", "HN Who is hiring", "USAJOBS", "Himalayas", "Jooble", "Jobicy", "Arbeitnow", "Remote OK", "Remotive"];
 function selectedBoard() {
   return document.getElementById("boardfilter")?.value || "all";
 }

@@ -412,12 +412,59 @@ async function loadServerBoards(query, location, progress, area = null) {
     return [];
   }
 }
+// ---------- Y Combinator startups ----------
+// YC companies hiring in the U.S. or remotely, with the public job board each one posts on
+// (data/yc-boards.json, built by scripts/build-yc-boards.mjs from the open yc-oss copy of YC's
+// company directory). Openings are read from those boards; ycombinator.com itself is not read.
+const YC_SOURCE = "Y Combinator";
+let ycBoardsPromise = null;
+function loadYcBoards() {
+  ycBoardsPromise ||= fetch("data/yc-boards.json")
+    .then((r) => (r.ok ? r.json() : { companies: [] }))
+    .then((d) => (d.companies || []).filter((c) => ATS_READERS[c[3]]).map(([name, ycSlug, batch, ats, slug]) => ({ name, ycSlug, batch, ats, slug, picked: true })))
+    .catch(() => ((ycBoardsPromise = null), []));
+  return ycBoardsPromise;
+}
+async function loadYcJobs(roles, progress = () => {}, area = null) {
+  let boards = await loadYcBoards(),
+    names = roles.map((r) => r.raw || r).filter(Boolean),
+    done = 0;
+  if (!boards.length) return [];
+  let lists = await runLimited(boards, 12, async (b) => {
+    let key = `${b.ats}:${String(b.slug).toLowerCase()}`,
+      hit = companyCache.get(key);
+    try {
+      if (!hit || Date.now() - hit.at > LIVE_REFRESH_MS) {
+        hit = { at: Date.now(), jobs: await ATS_READERS[b.ats](b, names) };
+        companyCache.set(key, hit);
+      }
+    } catch {
+      hit = { jobs: [] };
+    }
+    if (++done % 25 === 0 || done === boards.length) progress(`Checked ${done} of ${boards.length} Y Combinator startups…`);
+    let yc = { name: YC_SOURCE, url: `https://www.ycombinator.com/companies/${encodeURIComponent(b.ycSlug)}` },
+      tag = b.batch ? `YC ${b.batch}` : "YC";
+    // Copies, so the cached postings (shared with followed companies) stay unchanged.
+    return hit.jobs.map((j) => ({ ...j, company: j.company && j.company !== "Company not listed" ? j.company : b.name, tags: [...new Set([...(j.tags || []), tag])], ycBatch: b.batch, extraSources: [...(j.extraSources || []).filter((s) => s.name !== YC_SOURCE), yc] }));
+  });
+  let matched = lists.flat().filter((j) => !names.length || names.some((role) => roleRelevance(j, role) > 0));
+  if (area) matched = matched.filter((j) => area.within(j));
+  let need = matched
+    .filter((j) => j.needsDetails)
+    .sort((a, b) => Math.max(...names.map((r) => roleRelevance(b, r)), 0) - Math.max(...names.map((r) => roleRelevance(a, r)), 0))
+    .slice(0, 120);
+  if (need.length) progress(`Reading ${need.length} matching job descriptions from Y Combinator startups…`);
+  await runLimited(need, 10, fillJobDetails);
+  feedStats[YC_SOURCE] = matched.length;
+  return matched;
+}
+window.loadYcJobs = loadYcJobs;
 window.loadExtraJobSources = async function (roles, query, location, progress, area = null) {
   // The job index loads first (quickly): the companies it shows hiring are then checked live too.
   let index = typeof loadJobIndex === "function" ? loadJobIndex(roles, progress, area) : Promise.resolve([]),
     company = index.then((jobs) => loadCompanyJobs(roles, progress, area, boardsFromIndex(jobs, companyBoards()))),
     workday = index.then((jobs) => loadWorkday(roles, progress, jobs)),
-    groups = await Promise.all([company, workday, loadHackerNews(roles, progress), loadServerBoards(query, location, progress, area), index]);
+    groups = await Promise.all([company, workday, loadHackerNews(roles, progress), loadServerBoards(query, location, progress, area), index, loadYcJobs(roles, progress, area)]);
   // Workday postings count under "Company sites".
   feedStats[COMPANY_SOURCE] = (feedStats[COMPANY_SOURCE] || 0) + groups[1].length;
   return groups.flat();
