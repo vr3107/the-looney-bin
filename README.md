@@ -14,7 +14,7 @@ Then open [http://localhost:8080](http://localhost:8080).
 
 ## Project layout
 
-Flowcharts of how search, tailoring, tracking and accounts work: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Flowcharts of how the app works and how every file connects: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - `index.html` — page structure and ordered script loading
 - `styles.css` — application styles
