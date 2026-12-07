@@ -1,7 +1,7 @@
 // Used only by the scheduled job-alerts check (.github/workflows/job-alerts.yml), which
 // _middleware.js has verified with GitHub's signed token before this runs.
-// GET  /api/runner/worklist → active alerts with their resume text, devices and jobs already sent
-// POST /api/runner/report   → jobs sent per alert, devices that no longer exist
+// GET  /api/runner/worklist → active alerts with their resume text, devices and jobs already sent; emails to send (invites)
+// POST /api/runner/report   → jobs sent per alert, emails sent, devices that no longer exist
 import { json, fail, readJson, now } from "../../_lib/core.js";
 import { vapidKeys } from "../../_lib/alerts.js";
 
@@ -21,7 +21,9 @@ export async function onRequestGet({ env, data, params }) {
        WHERE a.active = 1 LIMIT 200`,
     )
     .all();
-  if (!alerts.length) return json({ alerts: [], subs: {}, vapid: null });
+  const { results: outbox } = await db.prepare("SELECT id, kind, to_email, payload FROM outbox WHERE tries < 5 ORDER BY created_at LIMIT 50").all();
+  const mail = outbox.map((o) => ({ id: o.id, kind: o.kind, to: o.to_email, ...JSON.parse(o.payload) }));
+  if (!alerts.length) return json({ alerts: [], subs: {}, vapid: null, outbox: mail });
   const users = [...new Set(alerts.map((a) => a.user_id))],
     marks = users.map(() => "?").join(",");
   const { results: subs } = await db.prepare(`SELECT user_id, endpoint, p256dh, auth FROM push_subs WHERE user_id IN (${marks})`).bind(...users).all();
@@ -33,6 +35,7 @@ export async function onRequestGet({ env, data, params }) {
   const subsBy = {};
   for (const s of subs) (subsBy[s.user_id] ||= []).push({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } });
   return json({
+    outbox: mail,
     vapid: await vapidKeys(db),
     subs: subsBy,
     alerts: alerts.map((a) => {
@@ -76,6 +79,10 @@ export async function onRequestPost({ request, env, data, params }) {
           .bind(id, String(j.key || "").slice(0, 300), Math.round(Number(j.score) || 0), j.notified ? 1 : 0, String(j.title || "").slice(0, 200), String(j.company || "").slice(0, 120), String(j.url || "").slice(0, 600), t),
       );
   }
+  // Sent emails are deleted (an invite email holds the code in plain text until then).
+  for (const id of Array.isArray(body.outboxSent) ? body.outboxSent.slice(0, 100) : []) stmts.push(db.prepare("DELETE FROM outbox WHERE id = ?").bind(String(id)));
+  for (const id of Array.isArray(body.outboxFailed) ? body.outboxFailed.slice(0, 100) : []) stmts.push(db.prepare("UPDATE outbox SET tries = tries + 1 WHERE id = ?").bind(String(id)));
+  stmts.push(db.prepare("DELETE FROM outbox WHERE created_at < ?").bind(t - 14 * 86400));
   for (const endpoint of Array.isArray(body.goneEndpoints) ? body.goneEndpoints.slice(0, 200) : []) stmts.push(db.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(String(endpoint)));
   if (typeof body.emailReady === "boolean") stmts.push(db.prepare("INSERT INTO settings (key, value) VALUES ('alerts_email_ready', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(body.emailReady ? "1" : "0"));
   if (Math.random() < 0.05) stmts.push(db.prepare("DELETE FROM alert_seen WHERE at < ?").bind(t - SEEN_DAYS * 86400));

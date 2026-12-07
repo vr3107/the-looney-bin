@@ -1,5 +1,6 @@
 # Job alerts: checks new postings for everyone's active alerts about every 15 minutes and sends
-# matches by notification and email. See scripts/job-alerts.mjs.
+# matches by notification and email; also sends invite emails from the admin page.
+# See scripts/job-alerts.mjs.
 #
 # No site secret is needed: the site verifies GitHub's signed token for this workflow on main.
 # Repository secrets for email (optional): GMAIL_USER + GMAIL_APP_PASSWORD (free, any recipient),
@@ -8,7 +9,8 @@ name: Job alerts
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Off the busy :00/:15/:30/:45 minutes, which GitHub often delays or skips.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:

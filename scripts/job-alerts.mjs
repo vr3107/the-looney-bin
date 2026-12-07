@@ -1,7 +1,8 @@
 // Scheduled job-alerts check, run by .github/workflows/job-alerts.yml about every 15 minutes.
 //
 // 1. Proves to the site that it is this repository's workflow (GitHub's signed OIDC token, no secret).
-// 2. Gets the active alerts: resume text, job titles, location, match threshold, devices, jobs already sent.
+// 2. Gets the active alerts (resume text, job titles, location, match threshold, devices, jobs already
+//    sent) and any queued emails, such as invites from the admin page, which it sends first.
 // 3. Searches the same sources as "Find roles" and scores each new posting with the same code
 //    the site uses (the site's own js/ files, run in Node).
 // 4. Sends the new jobs at or above each alert's match % by notification (web push) and email
@@ -220,6 +221,32 @@ const digestText = (groups, total) =>
   `${total} new job matches\n\n` +
   groups.map(({ a, jobs }) => `Alert: ${a.roles} · ${a.location || "Anywhere"} · ${a.threshold}%+ · resume ${a.resume.name}\n\n` + jobs.map((j) => `${j.score}% · ${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n${j.url}\n`).join("\n")).join("\n\n") +
   `\nManage alerts: ${SITE}/#alerts`;
+// Invite emails queued by the admin page (outbox).
+function inviteHtml(m) {
+  const until = m.expires ? new Date(m.expires * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "";
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN</div>
+    <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+      <h1 style="font-size:22px;margin:0 0 10px">You're invited to The Looney Bin</h1>
+      <p style="font-size:15px;line-height:1.55;color:#4a524a">${esc(m.from)} invited you to The Looney Bin: search jobs across hundreds of company career sites, see how well each one matches your resume, tailor your resume for a job, track your applications, and get alerts when a new matching job is posted.</p>
+      <a href="${esc(m.link)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:10px;padding:12px 20px;font-weight:700;margin:8px 0">Create your account</a>
+      <p style="font-size:13px;color:#80877f;margin-top:14px">Or go to ${esc(SITE)}/signup and enter this invite code: <b style="color:#202720">${esc(m.code)}</b>${until ? `<br>The invite expires on ${esc(until)}.` : ""}</p>
+    </div>
+    <p style="font-size:12px;color:#80877f;margin-top:14px">If you weren't expecting this, you can ignore this email.</p>
+  </div></body></html>`;
+}
+async function sendOutbox(items) {
+  const sent = [],
+    failed = [];
+  for (const m of items || []) {
+    if (m.kind !== "invite") continue;
+    const ok = await deliver(m.to, `${m.from} invited you to The Looney Bin`, inviteHtml(m), `${m.from} invited you to The Looney Bin.\n\nCreate your account: ${m.link}\n\nOr go to ${SITE}/signup and enter this invite code: ${m.code}`);
+    (ok ? sent : failed).push(m.id);
+  }
+  if (sent.length || failed.length) log(`invite emails: ${sent.length} sent, ${failed.length} failed`);
+  return { outboxSent: sent, outboxFailed: failed };
+}
 // Email goes through Gmail (free, no domain needed: GMAIL_USER + GMAIL_APP_PASSWORD) or Resend
 // (RESEND_API_KEY, for a verified domain). Gmail is used when both are set.
 const GMAIL = process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD;
@@ -292,8 +319,12 @@ async function sendPush(subs, message, gone) {
 async function main() {
   TOKEN = await oidcToken();
   const work = await siteApi("GET", "/api/runner/worklist");
+  const mail = DRY ? {} : await sendOutbox(work.outbox);
   if (!work.alerts.length) {
-    if (!DRY) saveState(loadState()); // keep the cached list for when alerts are turned back on
+    if (!DRY) {
+      saveState(loadState()); // keep the cached list for when alerts are turned back on
+      if (mail.outboxSent?.length || mail.outboxFailed?.length) await siteApi("POST", "/api/runner/report", { alerts: [], ...mail });
+    }
     return log("no active alerts");
   }
   // The push services need a contact for the sender: the site address.
@@ -375,7 +406,7 @@ async function main() {
       log(`alert ${g.a.id.slice(0, 8)}: sent ${jobs.filter((x) => x.notified).length} of ${jobs.length}${many ? " (one combined email)" : ""}`);
     }
   }
-  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: emailReady() });
+  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: emailReady(), ...mail });
   if (!DRY) saveState(state);
 }
 

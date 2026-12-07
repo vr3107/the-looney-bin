@@ -1,5 +1,5 @@
 // Owner-only: invite codes, who can sign up, and the list of people with accounts.
-import { json, fail, readJson, now, sha256Hex, getSetting, logEvent } from "../../_lib/core.js";
+import { json, fail, readJson, now, sha256Hex, getSetting, logEvent, normEmail, validEmail, rateOk } from "../../_lib/core.js";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function newCode() {
@@ -38,10 +38,21 @@ export async function onRequestPost({ request, env, data, params }) {
     const code = newCode(),
       uses = Math.max(1, Math.min(50, Math.round(Number(body.maxUses) || 1))),
       days = Math.max(1, Math.min(365, Math.round(Number(body.days) || 14)));
-    await db.prepare("INSERT INTO invites (code_hash, label, max_uses, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(await sha256Hex(code.replace(/-/g, "")), String(body.label || "").replace(/[<>]/g, "").slice(0, 80), uses, data.user.id, now(), now() + days * 86400)
-      .run();
-    return json({ code }, 201);
+    const to = body.email ? normEmail(body.email) : "";
+    if (body.email && !validEmail(to)) return fail("email_invalid");
+    const label = String(body.label || to || "").replace(/[<>]/g, "").slice(0, 80),
+      expires = now() + days * 86400,
+      stmts = [
+        db.prepare("INSERT INTO invites (code_hash, label, max_uses, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(await sha256Hex(code.replace(/-/g, "")), label, uses, data.user.id, now(), expires),
+      ];
+    // Emailed invites wait in the outbox until the scheduled job (job-alerts workflow) sends them.
+    if (to) {
+      if (!(await rateOk(db, `invite-email:${data.user.id}`, 30, 86400))) return fail("rate_limited", 429);
+      const link = `${new URL(request.url).origin}/signup?invite=${encodeURIComponent(code)}`;
+      stmts.push(db.prepare("INSERT INTO outbox (id, kind, to_email, payload, created_at) VALUES (?, 'invite', ?, ?, ?)").bind(crypto.randomUUID(), to, JSON.stringify({ code, link, from: data.user.name || "The Looney Bin admin", expires }), now()));
+    }
+    await db.batch(stmts);
+    return json({ code, emailed: !!to }, 201);
   }
   if (params.action === "revoke") {
     if (!/^[0-9a-f]{16}$/.test(String(body.id))) return fail("invalid_id");

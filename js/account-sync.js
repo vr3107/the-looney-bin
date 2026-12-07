@@ -329,7 +329,7 @@
 ${
   tab === "invites" && admin
     ? `<div class="lb-sec"><h3>Who can create an account</h3><div class="lb-row"><select id="lb-mode"><option value="invite">Only people with an invite code</option><option value="open">Anyone (public sign-up)</option><option value="closed">No one (sign-up closed)</option></select><button class="btn btn-sm" id="lb-mode-save">Save</button></div></div>
-<div class="lb-sec"><h3>Create an invite</h3><div class="lb-row"><input id="lb-inv-label" placeholder="Who is it for? (optional)" maxlength="80"><select id="lb-inv-uses"><option value="1">1 person</option><option value="5">5 people</option><option value="20">20 people</option></select><button class="btn btn-sm btn-primary" id="lb-inv-make">Create invite</button></div><div id="lb-inv-new"></div>
+<div class="lb-sec"><h3>Create an invite</h3><div class="lb-row"><input id="lb-inv-label" placeholder="Who is it for? (optional)" maxlength="80"><input id="lb-inv-email" type="email" placeholder="Email it to (optional)" maxlength="254" autocomplete="off"><select id="lb-inv-uses"><option value="1">1 person</option><option value="5">5 people</option><option value="20">20 people</option></select><button class="btn btn-sm btn-primary" id="lb-inv-make">Create invite</button></div><div id="lb-inv-new"></div>
 <div class="lb-list">${admin.invites.length ? admin.invites.map((i) => `<div><span><b>${esc(i.label || "Invite")}</b> · used ${i.uses} of ${i.max_uses} · expires ${when(i.expires_at)}</span><button class="btn btn-sm" data-revoke="${esc(i.id)}">Revoke</button></div>`).join("") : '<p class="help">No invites yet.</p>'}</div></div>
 <div class="lb-sec"><h3>People with accounts · <span id="lb-people-total">${admin.total ?? admin.users.length}</span></h3><div class="lb-row"><input id="lb-people-q" type="search" placeholder="Find by name or email" maxlength="100" aria-label="Find people by name or email"></div><div class="lb-list" id="lb-people">${admin.users.map(personRow).join("")}</div><div class="lb-row"><button class="btn btn-sm" id="lb-people-more"${admin.nextOffset == null ? " hidden" : ""}>Show more</button><span class="help" id="lb-people-shown"></span></div><p class="help">As admin you manage who has access. You can’t see other people’s resumes, jobs or files.</p></div>`
     : `<div class="lb-sec"><h3>Your name</h3><div class="lb-row"><input id="lb-name" value="${esc(user.name)}" maxlength="80" autocomplete="name"><button class="btn btn-sm" id="lb-name-save">Save</button></div></div>
@@ -352,11 +352,15 @@ ${
       status(r.ok ? "Saved." : msg(r), !r.ok);
     });
     on("lb-inv-make", async () => {
-      let r = await lbApi("/api/admin/invite", { method: "POST", body: { label: el("lb-inv-label").value, maxUses: Number(el("lb-inv-uses").value) } });
-      if (!r.ok) return status(msg(r), true);
+      let email = el("lb-inv-email").value.trim();
+      let r = await lbApi("/api/admin/invite", { method: "POST", body: { label: el("lb-inv-label").value, maxUses: Number(el("lb-inv-uses").value), email } });
+      if (!r.ok) return status(r.data?.error === "email_invalid" ? "That email address doesn't look right." : msg(r), true);
       let link = `${location.origin}/signup?invite=${encodeURIComponent(r.data.code)}`;
+      // "Send from my email app": opens the admin's own email with the invite filled in (sends right away).
+      let mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("You're invited to The Looney Bin")}&body=${encodeURIComponent(`Hi,\n\nI'd like you to try The Looney Bin: job search, resume matching and tailoring, application tracking and job alerts.\n\nCreate your account: ${link}\n\nOr go to ${location.origin}/signup and enter this invite code: ${r.data.code}\n`)}`;
       document.querySelector(".lb-list .help")?.remove();
-      el("lb-inv-new").innerHTML = `<div class="lb-code"><b>${esc(r.data.code)}</b><span>Share this link — the code is shown only once:</span><input readonly value="${esc(link)}" id="lb-inv-link"><button class="btn btn-sm" id="lb-inv-copy">Copy link</button></div>`;
+      el("lb-inv-new").innerHTML = `<div class="lb-code"><b>${esc(r.data.code)}</b>${r.data.emailed ? `<span>✓ The invite will be emailed to <b>${esc(email)}</b> from The Looney Bin within about 15–30 minutes. To send it now instead, use your own email:</span>` : `<span>Share this link — the code is shown only once:</span>`}<input readonly value="${esc(link)}" id="lb-inv-link"><div class="lb-row"><button class="btn btn-sm" id="lb-inv-copy">Copy link</button><a class="btn btn-sm" href="${esc(mailto)}" id="lb-inv-mail">Send from my email app</a></div></div>`;
+      el("lb-inv-email").value = "";
       on("lb-inv-copy", async () => {
         await navigator.clipboard.writeText(link).catch(() => el("lb-inv-link").select());
         status("Invite link copied.");

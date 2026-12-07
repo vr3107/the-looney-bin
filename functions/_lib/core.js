@@ -28,6 +28,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS push_subs (endpoint_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user_id)`,
   `CREATE TABLE IF NOT EXISTS alert_seen (alert_id TEXT NOT NULL, job_key TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, notified INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (alert_id, job_key))`,
+  // Emails waiting for the scheduled job to send (invites). A row is deleted once sent.
+  `CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, kind TEXT NOT NULL, to_email TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS usage (user_id TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, day, kind))`,
 ];
 let schemaReady;
