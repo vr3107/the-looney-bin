@@ -1,5 +1,6 @@
 // Job alerts for the signed-in person.
 // GET    /api/alerts            → { alerts, devices, recent, emailReady, publicKey }
+// GET    /api/alerts?from=&to=  → { sent } jobs sent in that range (unix seconds, up to 45 days)
 // POST   /api/alerts            → create or update one alert { id?, resumeId, roles, location, remoteOnly, threshold, push, email, active }
 // DELETE /api/alerts?id=…       → remove an alert and its history
 import { json, fail, readJson, now, rateOk } from "../_lib/core.js";
@@ -22,9 +23,21 @@ const shape = (r) => ({
   lastRun: r.last_run,
 });
 
-export async function onRequestGet({ env, data }) {
+export async function onRequestGet({ request, env, data }) {
   const db = env.DB,
-    uid = data.user.id;
+    uid = data.user.id,
+    q = new URL(request.url).searchParams;
+  // ?from=&to= (unix seconds): jobs sent in that time range, for the calendar.
+  if (q.has("from")) {
+    const from = Math.max(0, Math.floor(Number(q.get("from")) || 0)),
+      to = Math.min(from + 45 * 86400, Math.floor(Number(q.get("to")) || 0));
+    if (!(to > from)) return fail("invalid_range");
+    const { results } = await db
+      .prepare("SELECT s.alert_id, a.roles, s.title, s.company, s.url, s.score, s.at FROM alert_seen s JOIN job_alerts a ON a.id = s.alert_id WHERE a.user_id = ? AND s.notified = 1 AND s.at >= ? AND s.at < ? ORDER BY s.at DESC LIMIT 2000")
+      .bind(uid, from, to)
+      .all();
+    return json({ sent: results });
+  }
   const [alerts, devices, recent] = await Promise.all([
     db.prepare("SELECT * FROM job_alerts WHERE user_id = ? ORDER BY created_at").bind(uid).all(),
     db.prepare("SELECT label, created_at FROM push_subs WHERE user_id = ? ORDER BY created_at").bind(uid).all(),

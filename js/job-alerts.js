@@ -214,9 +214,6 @@
           )
           .join("")
       : `<p class="muted">No alerts yet. Create one to get new matching jobs sent to you.</p>`;
-    const recent = state.recent.length
-      ? state.recent.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a> · ${esc(r.company)} · <b>${r.score}%</b> <span class="muted small">${ago(r.at)}</span></li>`).join("")
-      : `<li class="muted">Nothing sent yet.</li>`;
     box.innerHTML = `
       ${state.error ? `<div class="card panel"><p>${esc(state.error)}</p></div>` : ""}
       <div class="alerts-layout">
@@ -226,15 +223,102 @@
         </div>
         <div>
           <div class="card panel"><div class="panelhead"><h3>Notifications</h3><span class="stat-ico">🔔</span></div>${device}${devices}${emailLine}</div>
-          <div class="card panel"><div class="panelhead"><h3>Recently sent</h3></div><ul class="alert-recent">${recent}</ul></div>
         </div>
       </div>
+      <div class="card panel" id="alerts-cal"></div>
       <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Each job is sent once. The first check of a new alert only sends matches posted in the last day.</p>`;
+    renderCal();
+  }
+
+  // ---------- calendar of sent jobs ----------
+  // Month view: each day shows how many jobs were sent; pick a day to see them.
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  let cal = { month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), sent: [], selected: dayKey(new Date()), loading: false, error: "" };
+  async function loadMonth() {
+    const from = Math.floor(cal.month.getTime() / 1000),
+      to = Math.floor(new Date(cal.month.getFullYear(), cal.month.getMonth() + 1, 1).getTime() / 1000);
+    cal.loading = true;
+    renderCal();
+    try {
+      cal.sent = (await api("GET", `/api/alerts?from=${from}&to=${to}`)).sent || [];
+      cal.error = "";
+    } catch (e) {
+      cal.sent = [];
+      cal.error = errorText(e);
+    }
+    cal.loading = false;
+    // Nothing on the selected day: show the latest day that has jobs.
+    const days = byDay();
+    if (!days.has(cal.selected) && days.size) cal.selected = [...days.keys()].sort().pop();
+    renderCal();
+  }
+  function byDay() {
+    const m = new Map();
+    for (const r of cal.sent) {
+      const k = dayKey(new Date(r.at * 1000));
+      (m.get(k) || m.set(k, []).get(k)).push(r);
+    }
+    return m;
+  }
+  window.alertsCalMove = function (step) {
+    cal.month = new Date(cal.month.getFullYear(), cal.month.getMonth() + step, 1);
+    const now = new Date();
+    cal.selected = cal.month.getFullYear() === now.getFullYear() && cal.month.getMonth() === now.getMonth() ? dayKey(now) : dayKey(cal.month);
+    loadMonth();
+  };
+  window.alertsCalPick = function (k) {
+    cal.selected = k;
+    renderCal();
+    document.getElementById("alerts-day")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  function renderCal() {
+    const box = document.getElementById("alerts-cal");
+    if (!box) return;
+    const days = byDay(),
+      y = cal.month.getFullYear(),
+      m = cal.month.getMonth(),
+      first = new Date(y, m, 1).getDay(),
+      count = new Date(y, m + 1, 0).getDate(),
+      today = dayKey(new Date()),
+      now = new Date(),
+      atCurrent = y === now.getFullYear() && m === now.getMonth(),
+      title = cal.month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    let cells = "";
+    for (let i = 0; i < first; i++) cells += `<div class="cal-cell empty"></div>`;
+    for (let d = 1; d <= count; d++) {
+      const k = `${y}-${pad(m + 1)}-${pad(d)}`,
+        n = days.get(k)?.length || 0,
+        future = k > today;
+      cells += `<button type="button" class="cal-cell${n ? " has" : ""}${k === cal.selected ? " sel" : ""}${k === today ? " today" : ""}" ${future ? "disabled" : ""} onclick="alertsCalPick('${k}')" aria-label="${new Date(y, m, d).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}: ${n} job${n === 1 ? "" : "s"} sent"><span class="cal-d">${d}</span>${n ? `<span class="cal-n">${n}</span>` : ""}</button>`;
+    }
+    const list = days.get(cal.selected) || [],
+      dayTitle = new Date(cal.selected + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    const items = list.length
+      ? list
+          .map(
+            (r) => `<li><div class="cal-job"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a><span class="cal-score">${r.score}%</span></div>
+          <div class="muted small">${esc(r.company)} · ${new Date(r.at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · alert: ${esc(r.roles)}</div></li>`,
+          )
+          .join("")
+      : `<li class="muted">${cal.loading ? "Loading…" : "No jobs were sent on this day."}</li>`;
+    box.innerHTML = `
+      <div class="panelhead"><h3>Sent jobs</h3><span class="muted small">${cal.loading ? "Loading…" : `${cal.sent.length} this month`}</span></div>
+      ${cal.error ? `<p>${esc(cal.error)}</p>` : ""}
+      <div class="cal-wrap">
+        <div class="cal">
+          <div class="cal-head"><button type="button" class="btn btn-sm" onclick="alertsCalMove(-1)" aria-label="Previous month">‹</button><b>${esc(title)}</b><button type="button" class="btn btn-sm" onclick="alertsCalMove(1)" ${atCurrent ? "disabled" : ""} aria-label="Next month">›</button></div>
+          <div class="cal-grid">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<div class="cal-dow">${d}</div>`).join("")}${cells}</div>
+        </div>
+        <div class="cal-day" id="alerts-day"><h4>${esc(dayTitle)}${list.length ? ` · ${list.length} job${list.length === 1 ? "" : "s"}` : ""}</h4><ul class="alert-recent">${items}</ul></div>
+      </div>
+      <p class="muted small">Sent jobs are kept for 60 days.</p>`;
   }
 
   window.renderAlertsPage = function () {
     render();
     load();
+    loadMonth();
   };
   // Register the service worker early so a tapped notification can open the site.
   if (pushSupported()) window.addEventListener("load", () => registration().catch(() => {}));
