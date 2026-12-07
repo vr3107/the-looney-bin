@@ -21,7 +21,14 @@ Under **Job alerts**, pick a resume, the job titles to watch, a location and a m
 - **iPhone (iOS 16.4+):** open the site in Safari → Share → *Add to Home Screen*. Open *Looney Bin* from the home screen, sign in, go to **Job alerts** → *Turn on notifications*.
 - **Android / desktop:** open **Job alerts** → *Turn on notifications* and allow them.
 
-**Turn on email** (one-time, site owner): create a free [Resend](https://resend.com) account using the address that should receive alerts, create an API key, and add it as a repository secret named `RESEND_API_KEY` (GitHub → Settings → Secrets and variables → Actions). Without a verified domain, Resend only delivers to that account's own address; to email other users, verify a domain in Resend and add `RESEND_FROM` (e.g. `The Looney Bin <alerts@yourdomain.com>`).
+**Turn on email** (one-time, site owner; free, no domain needed): alerts are emailed to each user's own account address (Gmail, Outlook, Yahoo, school or work email all work). They are *sent from* a Gmail account:
+
+1. Create a Gmail account for the site (e.g. `looneybin.alerts@gmail.com`), or use your own.
+2. Turn on 2-Step Verification for it (Google Account → Security).
+3. Create an app password: Google Account → Security → *App passwords* (search "App passwords"), name it "Looney Bin". Copy the 16-letter password.
+4. GitHub → this repository → Settings → Secrets and variables → Actions → *New repository secret*: add `GMAIL_USER` (the Gmail address) and `GMAIL_APP_PASSWORD` (the app password).
+
+Gmail allows about 500 emails a day. Alternative for a verified domain: `RESEND_API_KEY` and `RESEND_FROM` ([Resend](https://resend.com)); Gmail is used when both are set.
 
 **How it runs:** `.github/workflows/job-alerts.yml` runs `scripts/job-alerts.mjs` on GitHub Actions. It proves who it is with GitHub's signed OIDC token (checked by `functions/_lib/alerts.js`: this repository, `main`, this workflow), so no site secret is stored anywhere. The notification keys are created by the site on first use and kept in the database. Jobs already checked are remembered in the workflow's cache; only jobs actually sent are stored in the database. GitHub pauses scheduled workflows after 60 days without repository activity; re-enable it under Actions → Job alerts if that happens. To test without sending anything: Actions → Job alerts → *Run workflow* with **dry run** ticked.
 

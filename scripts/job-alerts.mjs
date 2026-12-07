@@ -5,13 +5,14 @@
 // 3. Searches the same sources as "Find roles" and scores each new posting with the same code
 //    the site uses (the site's own js/ files, run in Node).
 // 4. Sends each new job at or above the alert's match % as a notification (web push) and an email
-//    (Resend), then reports back what was sent.
+//    (Gmail or Resend), then reports back what was sent.
 //
 // Jobs that were checked but didn't qualify are remembered in .alerts-state/seen.json, which the
 // workflow keeps in its GitHub Actions cache, so they aren't scored again. Nothing personal is
 // written to the log.
 //
-// Env: SITE_URL (default https://the-looney-bin.pages.dev), RESEND_API_KEY and RESEND_FROM (optional),
+// Env: SITE_URL (default https://the-looney-bin.pages.dev); email, optional: GMAIL_USER + GMAIL_APP_PASSWORD,
+// or RESEND_API_KEY + RESEND_FROM;
 // ACTIONS_ID_TOKEN_REQUEST_URL/_TOKEN (set by GitHub). DRY_RUN=1 scores without sending or reporting.
 
 import vm from "node:vm";
@@ -19,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import webpush from "web-push";
+import nodemailer from "nodemailer";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = (process.env.SITE_URL || "https://the-looney-bin.pages.dev").replace(/\/$/, "");
@@ -183,18 +185,35 @@ function emailHtml(a, j) {
     <p style="font-size:12px;color:#80877f;margin-top:14px">You get this because of your job alert for "${esc(a.roles)}" at ${a.threshold}%+. Change or pause it under Job alerts: ${esc(site)}</p>
   </div></body></html>`;
 }
+// Email goes through Gmail (free, no domain needed: GMAIL_USER + GMAIL_APP_PASSWORD) or Resend
+// (RESEND_API_KEY, for a verified domain). Gmail is used when both are set.
+const GMAIL = process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD;
+const emailReady = () => !!(GMAIL || process.env.RESEND_API_KEY);
+let gmail = null;
 async function sendEmail(a, j) {
+  if (!a.email || !emailReady()) return false;
+  const subject = `${j.score}% match: ${j.title} at ${j.company}`,
+    text = `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`;
+  if (GMAIL) {
+    gmail ||= nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s+/g, "") } });
+    try {
+      await gmail.sendMail({ from: `"The Looney Bin" <${process.env.GMAIL_USER}>`, to: a.email, subject, html: emailHtml(a, j), text });
+      return true;
+    } catch (e) {
+      log("email failed", e.responseCode || e.code || "");
+      return false;
+    }
+  }
   const key = process.env.RESEND_API_KEY;
-  if (!key || !a.email) return false;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: process.env.RESEND_FROM || "The Looney Bin <onboarding@resend.dev>",
       to: [a.email],
-      subject: `${j.score}% match: ${j.title} at ${j.company}`,
+      subject,
       html: emailHtml(a, j),
-      text: `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`,
+      text,
     }),
     signal: AbortSignal.timeout(20000),
   });
@@ -283,7 +302,7 @@ async function main() {
     report.push({ id: a.id, jobs });
     log(`alert ${a.id.slice(0, 8)}: ${found.jobs.length} matching searches, ${candidates.length} at ${a.threshold}%+, sent ${jobs.filter((x) => x.notified).length}${firstRun ? " (first check)" : ""}`);
   }
-  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: !!process.env.RESEND_API_KEY });
+  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: emailReady() });
   if (!DRY) saveState(state);
 }
 

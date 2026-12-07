@@ -2,7 +2,8 @@
 # matches by notification and email. See scripts/job-alerts.mjs.
 #
 # No site secret is needed: the site verifies GitHub's signed token for this workflow on main.
-# Optional repository secrets for email: RESEND_API_KEY, RESEND_FROM (e.g. "The Looney Bin <alerts@yourdomain.com>").
+# Repository secrets for email (optional): GMAIL_USER + GMAIL_APP_PASSWORD (free, any recipient),
+# or RESEND_API_KEY + RESEND_FROM (needs a verified domain to email other people).
 name: Job alerts
 
 on:
@@ -32,8 +33,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Install web-push
-        run: npm install --no-save --no-package-lock --silent web-push@3.6.7
+      - name: Install web-push and nodemailer
+        run: npm install --no-save --no-package-lock --silent web-push@3.6.7 nodemailer@6.9.16
       - name: Restore checked-jobs list
         uses: actions/cache/restore@v4
         with:
@@ -43,6 +44,8 @@ jobs:
       - name: Check alerts
         run: mkdir -p .alerts-state && node scripts/job-alerts.mjs
         env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
