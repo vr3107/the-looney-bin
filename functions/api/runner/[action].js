@@ -29,13 +29,28 @@ export async function onRequestGet({ env, data, params }) {
   const { results: subs } = await db.prepare(`SELECT user_id, endpoint, p256dh, auth FROM push_subs WHERE user_id IN (${marks})`).bind(...users).all();
   const ids = alerts.map((a) => a.id),
     idMarks = ids.map(() => "?").join(",");
-  const { results: seen } = await db.prepare(`SELECT alert_id, job_key FROM alert_seen WHERE alert_id IN (${idMarks}) AND notified = 1 ORDER BY at DESC LIMIT 20000`).bind(...ids).all();
-  const seenBy = {};
-  for (const s of seen) (seenBy[s.alert_id] ||= []).push(s.job_key);
+  const { results: seen } = await db.prepare(`SELECT alert_id, job_key, notified, score, title, company, url, location FROM alert_seen WHERE alert_id IN (${idMarks}) AND notified != 0 ORDER BY at DESC LIMIT 20000`).bind(...ids).all();
+  const seenBy = {},
+    heldBy = {};
+  for (const s of seen) {
+    (seenBy[s.alert_id] ||= []).push(s.job_key);
+    // Found outside sending hours: waiting for the morning email.
+    if (s.notified === -1) (heldBy[s.alert_id] ||= []).push({ key: s.job_key, score: s.score, title: s.title, company: s.company, url: s.url, location: s.location });
+  }
   const subsBy = {};
   for (const s of subs) (subsBy[s.user_id] ||= []).push({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } });
+  // For the 6 PM recap: each person's jobs sent in the last day, and the last day a recap went out.
+  const { results: sentDay } = await db
+    .prepare(`SELECT a.user_id, s.title, s.company, s.url, s.location, s.score, s.at, a.roles FROM alert_seen s JOIN job_alerts a ON a.id = s.alert_id WHERE a.user_id IN (${marks}) AND s.notified = 1 AND s.at > ? ORDER BY s.score DESC LIMIT 3000`)
+    .bind(...users, now() - 86400)
+    .all();
+  const { results: recapRows } = await db.prepare(`SELECT user_id, day FROM alert_recap WHERE user_id IN (${marks})`).bind(...users).all();
+  const recaps = {};
+  for (const u of users) recaps[u] = { day: recapRows.find((r) => r.user_id === u)?.day || "", jobs: [] };
+  for (const r of sentDay) recaps[r.user_id].jobs.push({ title: r.title, company: r.company, url: r.url, location: r.location, score: r.score, at: r.at, roles: r.roles });
   return json({
     outbox: mail,
+    recaps,
     vapid: await vapidKeys(db),
     subs: subsBy,
     alerts: alerts.map((a) => {
@@ -56,6 +71,8 @@ export async function onRequestGet({ env, data, params }) {
         firstRun: !a.last_run,
         resume: { id: a.resume_id, name: resume.name || "Resume", text: String(resume.text || "").slice(0, 60000) },
         seen: seenBy[a.id] || [],
+        held: heldBy[a.id] || [],
+        tz: a.tz || "America/New_York",
       };
     }),
   });
@@ -75,10 +92,13 @@ export async function onRequestPost({ request, env, data, params }) {
     for (const j of Array.isArray(r.jobs) ? r.jobs.slice(0, 3000) : [])
       stmts.push(
         db
-          .prepare("INSERT INTO alert_seen (alert_id, job_key, score, notified, title, company, url, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(alert_id, job_key) DO UPDATE SET notified = MAX(notified, excluded.notified), score = excluded.score")
-          .bind(id, String(j.key || "").slice(0, 300), Math.round(Number(j.score) || 0), j.notified ? 1 : 0, String(j.title || "").slice(0, 200), String(j.company || "").slice(0, 120), String(j.url || "").slice(0, 600), t),
+          // notified: 1 sent, -1 held for the morning. A held job that is later sent becomes 1 (and gets the send time).
+          .prepare("INSERT INTO alert_seen (alert_id, job_key, score, notified, title, company, url, location, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(alert_id, job_key) DO UPDATE SET notified = MAX(notified, excluded.notified), score = excluded.score, at = CASE WHEN excluded.notified = 1 AND alert_seen.notified != 1 THEN excluded.at ELSE alert_seen.at END")
+          .bind(id, String(j.key || "").slice(0, 300), Math.round(Number(j.score) || 0), j.notified === -1 ? -1 : j.notified ? 1 : 0, String(j.title || "").slice(0, 200), String(j.company || "").slice(0, 120), String(j.url || "").slice(0, 600), String(j.location || "").slice(0, 120), t),
       );
   }
+  for (const r of Array.isArray(body.recapSent) ? body.recapSent.slice(0, 200) : [])
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(r.day))) stmts.push(db.prepare("INSERT INTO alert_recap (user_id, day) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET day = excluded.day").bind(String(r.userId), r.day));
   // Sent emails are deleted (an invite email holds the code in plain text until then).
   for (const id of Array.isArray(body.outboxSent) ? body.outboxSent.slice(0, 100) : []) stmts.push(db.prepare("DELETE FROM outbox WHERE id = ?").bind(String(id)));
   for (const id of Array.isArray(body.outboxFailed) ? body.outboxFailed.slice(0, 100) : []) stmts.push(db.prepare("UPDATE outbox SET tries = tries + 1 WHERE id = ?").bind(String(id)));

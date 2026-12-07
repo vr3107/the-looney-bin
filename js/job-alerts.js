@@ -6,6 +6,13 @@
   let state = { alerts: [], devices: [], recent: [], emailReady: false, publicKey: "", loaded: false, error: "" },
     editing = null;
 
+  const myTz = () => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York";
+    } catch {
+      return "America/New_York";
+    }
+  };
   const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const standalone = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -126,6 +133,7 @@
       push: f.get("push") === "on",
       email: f.get("email") === "on",
       active: editing?.active !== false,
+      tz: myTz(),
     };
     try {
       if (typeof window.accountSyncNow === "function") await window.accountSyncNow().catch(() => {});
@@ -141,7 +149,7 @@
     const a = state.alerts.find((x) => x.id === id);
     if (!a) return;
     try {
-      await api("POST", "/api/alerts", { ...a, active: !a.active });
+      await api("POST", "/api/alerts", { ...a, active: !a.active, tz: myTz() });
       load();
     } catch (e) {
       toast(errorText(e));
@@ -200,6 +208,7 @@
     } else {
       device = `<p>Get a notification on this device when a matching job is posted.</p><button class="btn btn-primary btn-sm" onclick="alertsEnablePush()">Turn on notifications</button>`;
     }
+    const heldLine = state.held ? `<p class="small"><b>🌙 ${state.held} match${state.held === 1 ? "" : "es"} waiting</b> — found after 6 PM, sent together at 6 AM.</p>` : "";
     const devices = state.devices.length ? `<p class="muted small">Devices getting notifications: ${state.devices.map((d) => esc(d.label || "Device")).join(", ")}</p>` : "";
     const emailLine = state.emailReady ? `<p class="muted small">Emails go to <b>${esc(email)}</b>.</p>` : `<p class="muted small">Email alerts will start once email sending is connected for the site (see README → Job alerts). Notifications work without it.</p>`;
     const list = state.alerts.length
@@ -222,11 +231,11 @@
           ${editing ? formHtml() : list}
         </div>
         <div>
-          <div class="card panel"><div class="panelhead"><h3>Notifications</h3><span class="stat-ico">🔔</span></div>${device}${devices}${emailLine}</div>
+          <div class="card panel"><div class="panelhead"><h3>Notifications</h3><span class="stat-ico">🔔</span></div>${heldLine}${device}${devices}${emailLine}</div>
         </div>
       </div>
       <div class="card panel" id="alerts-cal"></div>
-      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Each job is sent once. The first check of a new alert only sends matches posted in the last day.</p>`;
+      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Matches are sent as soon as they're found between <b>6 AM and 6 PM</b> your time (${esc(myTz().replace(/_/g, " "))}); anything found overnight comes together in one email at 6 AM, and at 6 PM you get one recap email of everything sent that day. Each job is sent once, and the first check of a new alert only sends matches posted in the last day.</p>`;
     renderCal();
   }
 

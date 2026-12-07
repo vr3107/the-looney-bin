@@ -3,6 +3,8 @@
 // 1. Proves to the site that it is this repository's workflow (GitHub's signed OIDC token, no secret).
 // 2. Gets the active alerts (resume text, job titles, location, match threshold, devices, jobs already
 //    sent) and any queued emails, such as invites from the admin page, which it sends first.
+//    Sending hours are 6 AM–6 PM in each person's time zone: night matches wait for one 6 AM email,
+//    and after 6 PM a recap email lists everything sent that day.
 // 3. Searches the same sources as "Find roles" and scores each new posting with the same code
 //    the site uses (the site's own js/ files, run in Node).
 // 4. Sends the new jobs at or above each alert's match % by notification (web push) and email
@@ -32,6 +34,27 @@ const DRY = process.env.DRY_RUN === "1";
 const MAX_PER_ALERT = 25; // most jobs one alert sends in one check (the rest come next check)
 const SEPARATE_LIMIT = 10; // up to this many new jobs per person per check: one email and one notification per job
 const PUSH_TOP = 3; // above the limit: these as their own notifications, plus one "+N more"
+const SEND_FROM = 6; // emails and notifications go out from 6 AM…
+const SEND_UNTIL = 18; // …until 6 PM in the person's time zone; matches found at night wait for the 6 AM email
+const MAX_MORNING = 150; // most jobs per alert in one combined email
+const RECAP_HOUR = 18; // the day's recap email: everything sent from SEND_FROM to SEND_UNTIL, after SEND_UNTIL
+function localParts(tz, date = new Date()) {
+  const f = (zone) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", hourCycle: "h23" }).formatToParts(date).map((p) => [p.type, p.value]));
+  let p;
+  try {
+    p = f(tz);
+  } catch {
+    p = f("America/New_York");
+  }
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+function localHour(tz) {
+  try {
+    return Number(new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  } catch {
+    return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  }
+}
 const FIRST_RUN_HOURS = 24; // a new alert only sends jobs posted this recently
 const MAX_AGE_DAYS = 14; // older postings are never sent
 const SEEN_DAYS = 60;
@@ -199,12 +222,12 @@ function jobCard(j) {
       <a href="${esc(j.url)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:9px;padding:8px 14px;font-weight:700;font-size:13.5px;margin-top:9px">View the job</a>
     </div>`;
 }
-function digestHtml(groups, total) {
+function digestHtml(groups, total, note = "") {
   const site = `${SITE}/#alerts`;
   return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
   <div style="max-width:600px;margin:0 auto;padding:24px">
     <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · JOB ALERTS</div>
-    <h1 style="font-size:22px;margin:8px 0 4px">${total} new job matches</h1>
+    <h1 style="font-size:22px;margin:8px 0 4px">${total} new job match${total === 1 ? "" : "es"}${note ? " " + esc(note) : ""}</h1>
     ${groups
       .map(
         ({ a, jobs }) => `<div style="background:#fff;border-radius:14px;padding:6px 20px 8px;margin-top:14px;border:1px solid #e9ece7">
@@ -247,6 +270,21 @@ async function sendOutbox(items) {
   if (sent.length || failed.length) log(`invite emails: ${sent.length} sent, ${failed.length} failed`);
   return { outboxSent: sent, outboxFailed: failed };
 }
+// The 6 PM recap: every job sent today, best match first, in one email.
+function recapHtml(jobs, dayLabel) {
+  const site = `${SITE}/#alerts`;
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:600px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · TODAY'S JOB MATCHES</div>
+    <h1 style="font-size:22px;margin:8px 0 4px">${jobs.length} job match${jobs.length === 1 ? "" : "es"} today</h1>
+    <div style="font-size:14px;color:#80877f">${esc(dayLabel)}, 6 AM – 6 PM: everything your alerts sent today, in one place.</div>
+    <div style="background:#fff;border-radius:14px;padding:6px 20px 8px;margin-top:14px;border:1px solid #e9ece7">
+      ${jobs.map((j) => jobCard({ matched: [], salary: "", ...j })).join("")}
+    </div>
+    <p style="font-size:13px;margin-top:16px"><a href="${esc(site)}" style="color:#315e48;font-weight:700">See them day by day in The Looney Bin</a></p>
+    <p style="font-size:12px;color:#80877f">Matches found after 6 PM come together in tomorrow's 6 AM email. Manage alerts: ${esc(site)}</p>
+  </div></body></html>`;
+}
 // Email goes through Gmail (free, no domain needed: GMAIL_USER + GMAIL_APP_PASSWORD) or Resend
 // (RESEND_API_KEY, for a verified domain). Gmail is used when both are set.
 const GMAIL = process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD;
@@ -256,10 +294,10 @@ async function sendEmail(a, j) {
   if (!a.email) return false;
   return deliver(a.email, `${j.score}% match: ${j.title} at ${j.company}`, emailHtml(a, j), `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`);
 }
-async function sendDigest(to, groups) {
+async function sendDigest(to, groups, note = "") {
   const all = groups.flatMap((g) => g.jobs),
     top = all.reduce((x, y) => (y.score > x.score ? y : x));
-  return deliver(to, `${all.length} new job matches · top: ${top.score}% ${top.title} at ${top.company}`, digestHtml(groups, all.length), digestText(groups, all.length));
+  return deliver(to, `${all.length} new job match${all.length === 1 ? "" : "es"}${note ? " " + note : ""} · top: ${top.score}% ${top.title} at ${top.company}`, digestHtml(groups, all.length, note), digestText(groups, all.length));
 }
 async function deliver(to, subject, html, text) {
   if (!to || !emailReady()) return false;
@@ -372,14 +410,40 @@ async function main() {
     else report.push({ id: a.id, jobs: [] });
     log(`alert ${a.id.slice(0, 8)}: ${found.jobs.length} jobs for this search, ${candidates.length} new at ${a.threshold}%+${firstRun ? " (first check)" : ""}`);
   }
-  // Send per person. Up to SEPARATE_LIMIT new jobs: one email and one notification per job.
-  // More: one email listing all of them, and the best PUSH_TOP as notifications plus one "+N more".
+  // Send per person, only between SEND_FROM and SEND_UNTIL in their time zone.
+  //   Daytime: up to SEPARATE_LIMIT new jobs → one email and one notification per job; more → one
+  //   combined email, the best PUSH_TOP as notifications and one "+N more".
+  //   Night: matches are held (stored as notified = -1). The first check from SEND_FROM sends
+  //   everything held, with any new matches, in one combined email and one round of notifications.
+  // Alerts with only held jobs still need a turn in the morning.
+  for (const a of work.alerts) if (a.held?.length && !results.some((r) => r.a.id === a.id)) results.push({ a, jobs: [] });
   const byUser = new Map();
   for (const r of results) (byUser.get(r.a.userId) || byUser.set(r.a.userId, []).get(r.a.userId)).push(r);
-  for (const [userId, groups] of byUser) {
+  for (const [userId, groupsIn] of byUser) {
+    const tz = groupsIn[0].a.tz || "America/New_York",
+      hour = localHour(tz),
+      daytime = hour >= SEND_FROM && hour < SEND_UNTIL;
+    if (!daytime) {
+      for (const g of groupsIn) {
+        if (!g.jobs.length) continue;
+        report.push({ id: g.a.id, jobs: g.jobs.map((j) => ({ key: j.key, score: j.score, title: j.title, company: j.company, url: j.url, location: j.location, notified: -1 })) });
+        log(`alert ${g.a.id.slice(0, 8)}: held ${g.jobs.length} until ${SEND_FROM} AM (${tz} ${hour}:00)`);
+      }
+      continue;
+    }
+    // Morning (or any daytime check with held jobs): add the held jobs to what goes out now.
+    const heldCount = groupsIn.reduce((n, g) => n + (g.a.held?.length || 0), 0),
+      groups = groupsIn
+        .map((g) => {
+          const have = new Set(g.jobs.map((j) => j.key));
+          const held = (g.a.held || []).filter((j) => !have.has(j.key)).map((j) => ({ matched: [], salary: "", snippet: "", ...j }));
+          return { a: g.a, jobs: [...held, ...g.jobs].sort((x, y) => y.score - x.score).slice(0, MAX_MORNING) };
+        })
+        .filter((g) => g.jobs.length);
+    if (!groups.length) continue;
     const subs = work.subs[userId] || [],
       ranked = groups.flatMap((g) => g.jobs.map((j) => ({ a: g.a, j }))).sort((x, y) => y.j.score - x.j.score),
-      many = ranked.length > SEPARATE_LIMIT,
+      many = heldCount > 0 || ranked.length > SEPARATE_LIMIT,
       pushed = new Set(),
       emailed = new Set();
     if (!DRY) {
@@ -388,25 +452,49 @@ async function main() {
       if (subs.length && pushList.length) {
         for (const { a, j } of many ? pushList.slice(0, PUSH_TOP) : pushList) if (await sendPush(subs, jobPush(a, j), gone)) pushed.add(j.key);
         const rest = many ? pushList.slice(PUSH_TOP) : [];
-        if (rest.length && (await sendPush(subs, { title: `+${rest.length} more job matches`, body: rest.slice(0, 3).map(({ j }) => `${j.score}% ${j.title} · ${j.company}`).join("\n"), url: `${SITE}/#alerts`, siteUrl: `${SITE}/#alerts`, tag: "more-matches" }, gone)))
+        if (rest.length && (await sendPush(subs, { title: `+${rest.length} more job matches${heldCount ? " since last evening" : ""}`, body: rest.slice(0, 3).map(({ j }) => `${j.score}% ${j.title} · ${j.company}`).join("\n"), url: `${SITE}/#alerts`, siteUrl: `${SITE}/#alerts`, tag: "more-matches" }, gone)))
           rest.forEach(({ j }) => pushed.add(j.key));
       }
       if (emailList.length) {
         if (many) {
-          const g = groups.filter((x) => x.a.email).map((x) => ({ a: x.a, jobs: x.jobs }));
-          if (await sendDigest(emailList[0].a.email, g)) emailList.forEach(({ j }) => emailed.add(j.key));
+          const g = groups.filter((x) => x.a.email);
+          if (await sendDigest(emailList[0].a.email, g, heldCount ? "since last evening" : "")) emailList.forEach(({ j }) => emailed.add(j.key));
         } else for (const { a, j } of emailList) if (await sendEmail(a, j)) emailed.add(j.key);
       }
     }
     for (const g of groups) {
-      const jobs = g.jobs.map((j) => ({ key: j.key, score: j.score, title: j.title, company: j.company, url: j.url, notified: DRY || pushed.has(j.key) || emailed.has(j.key) }));
+      const jobs = g.jobs.map((j) => ({ key: j.key, score: j.score, title: j.title, company: j.company, url: j.url, location: j.location, notified: DRY || pushed.has(j.key) || emailed.has(j.key) }));
       // Not delivered (e.g. email down, no device): try again next check.
-      if (!DRY) for (const j of jobs) if (!j.notified) delete state.alerts[g.a.id][j.key];
+      if (!DRY) for (const j of jobs) if (!j.notified && state.alerts[g.a.id]) delete state.alerts[g.a.id][j.key];
       report.push({ id: g.a.id, jobs: jobs.filter((j) => j.notified) });
-      log(`alert ${g.a.id.slice(0, 8)}: sent ${jobs.filter((x) => x.notified).length} of ${jobs.length}${many ? " (one combined email)" : ""}`);
+      log(`alert ${g.a.id.slice(0, 8)}: sent ${jobs.filter((x) => x.notified).length} of ${jobs.length}${many ? " (one combined email)" : ""}${heldCount ? `, incl. ${heldCount} held overnight` : ""}`);
     }
   }
-  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: emailReady(), ...mail });
+  // 6 PM recap, once per day per person: all jobs sent between 6 AM and 6 PM their time.
+  const recapSent = [];
+  for (const [userId, info] of Object.entries(work.recaps || {})) {
+    const mine = work.alerts.filter((a) => a.userId === userId),
+      to = mine.find((a) => a.email)?.email,
+      tz = mine[0]?.tz || "America/New_York",
+      nowL = localParts(tz);
+    if (!to || nowL.hour < RECAP_HOUR || info.day === nowL.day) continue;
+    const jobs = info.jobs.filter((j) => {
+      const at = localParts(tz, new Date(j.at * 1000));
+      return at.day === nowL.day && at.hour >= SEND_FROM && at.hour < SEND_UNTIL;
+    });
+    const seenUrl = new Set(),
+      unique = jobs.filter((j) => !seenUrl.has(j.url) && seenUrl.add(j.url));
+    if (!unique.length) {
+      recapSent.push({ userId, day: nowL.day }); // nothing today: don't check again until tomorrow
+      continue;
+    }
+    const label = new Date().toLocaleDateString("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" });
+    if (DRY || (await deliver(to, `Today's job matches: ${unique.length} job${unique.length === 1 ? "" : "s"} · ${label}`, recapHtml(unique, label), `${unique.length} job matches today (${label}):\n\n` + unique.map((j) => `${j.score}% · ${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n${j.url}\n`).join("\n") + `\nManage alerts: ${SITE}/#alerts`))) {
+      recapSent.push({ userId, day: nowL.day });
+      log(`recap: ${unique.length} jobs`);
+    }
+  }
+  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: emailReady(), recapSent, ...mail });
   if (!DRY) saveState(state);
 }
 

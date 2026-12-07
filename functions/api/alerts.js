@@ -9,6 +9,16 @@ import { vapidKeys } from "../_lib/alerts.js";
 const MAX_ALERTS = 10;
 const THRESHOLDS = [60, 70, 75, 80, 85, 90, 95];
 const newId = () => crypto.randomUUID();
+// The person's time zone decides the sending hours (6 AM–6 PM).
+function validTz(tz) {
+  if (typeof tz !== "string" || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 const shape = (r) => ({
   id: r.id,
   resumeId: r.resume_id,
@@ -21,6 +31,7 @@ const shape = (r) => ({
   active: !!r.active,
   createdAt: r.created_at,
   lastRun: r.last_run,
+  tz: r.tz,
 });
 
 export async function onRequestGet({ request, env, data }) {
@@ -47,7 +58,9 @@ export async function onRequestGet({ request, env, data }) {
       .all(),
   ]);
   const { publicKey } = await vapidKeys(db);
+  const held = await db.prepare("SELECT COUNT(*) AS n FROM alert_seen s JOIN job_alerts a ON a.id = s.alert_id WHERE a.user_id = ? AND s.notified = -1").bind(uid).first();
   return json({
+    held: held?.n || 0,
     alerts: alerts.results.map(shape),
     devices: devices.results.map((d) => ({ label: d.label, since: d.created_at })),
     recent: recent.results,
@@ -72,7 +85,8 @@ export async function onRequestPost({ request, env, data }) {
   const resume = resumeId && (await db.prepare("SELECT 1 FROM docs WHERE user_id = ? AND kind = 'resume' AND id = ?").bind(uid, resumeId).first());
   if (!resume) return fail("resume_not_found", 404);
   const t = now(),
-    flags = [body.remoteOnly ? 1 : 0, body.push === false ? 0 : 1, body.email === false ? 0 : 1, body.active === false ? 0 : 1];
+    flags = [body.remoteOnly ? 1 : 0, body.push === false ? 0 : 1, body.email === false ? 0 : 1, body.active === false ? 0 : 1],
+    tz = validTz(body.tz) ? body.tz : "America/New_York";
   if (body.id) {
     const id = String(body.id).slice(0, 64);
     const old = await db.prepare("SELECT resume_id, roles, location, remote_only FROM job_alerts WHERE id = ? AND user_id = ?").bind(id, uid).first();
@@ -81,8 +95,8 @@ export async function onRequestPost({ request, env, data }) {
     const changed = old.resume_id !== resumeId || old.roles !== roles || old.location !== location || old.remote_only !== flags[0];
     const stmts = [
       db
-        .prepare("UPDATE job_alerts SET resume_id = ?, roles = ?, location = ?, remote_only = ?, threshold = ?, push = ?, email = ?, active = ?, updated_at = ?" + (changed ? ", last_run = NULL" : "") + " WHERE id = ? AND user_id = ?")
-        .bind(resumeId, roles, location, ...flags.slice(0, 1), threshold, ...flags.slice(1), t, id, uid),
+        .prepare("UPDATE job_alerts SET resume_id = ?, roles = ?, location = ?, remote_only = ?, threshold = ?, push = ?, email = ?, active = ?, updated_at = ?, tz = ?" + (changed ? ", last_run = NULL" : "") + " WHERE id = ? AND user_id = ?")
+        .bind(resumeId, roles, location, ...flags.slice(0, 1), threshold, ...flags.slice(1), t, tz, id, uid),
     ];
     if (changed) stmts.push(db.prepare("DELETE FROM alert_seen WHERE alert_id = ?").bind(id));
     await db.batch(stmts);
@@ -92,8 +106,8 @@ export async function onRequestPost({ request, env, data }) {
   if (count >= MAX_ALERTS) return fail("too_many_alerts", 409, { max: MAX_ALERTS });
   const id = newId();
   await db
-    .prepare("INSERT INTO job_alerts (id, user_id, resume_id, roles, location, remote_only, threshold, push, email, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, uid, resumeId, roles, location, flags[0], threshold, flags[1], flags[2], flags[3], t, t)
+    .prepare("INSERT INTO job_alerts (id, user_id, resume_id, roles, location, remote_only, threshold, push, email, active, created_at, updated_at, tz) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, uid, resumeId, roles, location, flags[0], threshold, flags[1], flags[2], flags[3], t, t, tz)
     .run();
   return json({ ok: true, id });
 }

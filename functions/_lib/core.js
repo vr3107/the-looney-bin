@@ -27,7 +27,10 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS job_alerts_user ON job_alerts (user_id)`,
   `CREATE TABLE IF NOT EXISTS push_subs (endpoint_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user_id)`,
+  // notified: 1 = sent, -1 = found outside sending hours and held for the morning email, 0 = not sent.
   `CREATE TABLE IF NOT EXISTS alert_seen (alert_id TEXT NOT NULL, job_key TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, notified INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (alert_id, job_key))`,
+  // Job alerts: the last local day each person got their 6 PM recap email.
+  `CREATE TABLE IF NOT EXISTS alert_recap (user_id TEXT PRIMARY KEY, day TEXT NOT NULL)`,
   // Emails waiting for the scheduled job to send (invites). A row is deleted once sent.
   `CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, kind TEXT NOT NULL, to_email TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS usage (user_id TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, day, kind))`,
@@ -39,6 +42,9 @@ export function ensureSchema(db) {
     .batch(SCHEMA.map((sql) => db.prepare(sql)))
     // Columns added after the first release; "duplicate column" just means it's already there.
     .then(() => db.prepare("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))
+    // Job alerts: the person's time zone (sending hours) and a job's location (for held matches).
+    .then(() => db.prepare("ALTER TABLE job_alerts ADD COLUMN tz TEXT NOT NULL DEFAULT 'America/New_York'").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE alert_seen ADD COLUMN location TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
     .catch(async (e) => {
       schemaReady = null;
       // The tables already exist and only the set-up write failed (for example the database's
