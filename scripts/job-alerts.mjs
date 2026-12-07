@@ -226,7 +226,10 @@ async function sendPush(subs, a, j, gone) {
 async function main() {
   TOKEN = await oidcToken();
   const work = await siteApi("GET", "/api/runner/worklist");
-  if (!work.alerts.length) return log("no active alerts");
+  if (!work.alerts.length) {
+    if (!DRY) saveState(loadState()); // keep the cached list for when alerts are turned back on
+    return log("no active alerts");
+  }
   // The push services need a contact for the sender: the site address.
   if (work.vapid) webpush.setVapidDetails(SITE.startsWith("https:") ? SITE : "https://the-looney-bin.pages.dev", work.vapid.publicKey, work.vapid.privateKey);
   const ctx = siteContext(),
