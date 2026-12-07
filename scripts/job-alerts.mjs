@@ -4,8 +4,9 @@
 // 2. Gets the active alerts: resume text, job titles, location, match threshold, devices, jobs already sent.
 // 3. Searches the same sources as "Find roles" and scores each new posting with the same code
 //    the site uses (the site's own js/ files, run in Node).
-// 4. Sends each new job at or above the alert's match % as a notification (web push) and an email
-//    (Gmail or Resend), then reports back what was sent.
+// 4. Sends the new jobs at or above each alert's match % by notification (web push) and email
+//    (Gmail or Resend): one per job when a check finds up to 10, one combined email when it finds
+//    more. Then reports back what was sent.
 //
 // Jobs that were checked but didn't qualify are remembered in .alerts-state/seen.json, which the
 // workflow keeps in its GitHub Actions cache, so they aren't scored again. Nothing personal is
@@ -27,7 +28,9 @@ const SITE = (process.env.SITE_URL || "https://the-looney-bin.pages.dev").replac
 const STATE_FILE = path.join(ROOT, ".alerts-state", "seen.json");
 const AUDIENCE = "the-looney-bin-job-alerts";
 const DRY = process.env.DRY_RUN === "1";
-const MAX_PER_ALERT = 8; // most jobs sent for one alert in one check
+const MAX_PER_ALERT = 25; // most jobs one alert sends in one check (the rest come next check)
+const SEPARATE_LIMIT = 10; // up to this many new jobs per person per check: one email and one notification per job
+const PUSH_TOP = 3; // above the limit: these as their own notifications, plus one "+N more"
 const FIRST_RUN_HOURS = 24; // a new alert only sends jobs posted this recently
 const MAX_AGE_DAYS = 14; // older postings are never sent
 const SEEN_DAYS = 60;
@@ -185,15 +188,54 @@ function emailHtml(a, j) {
     <p style="font-size:12px;color:#80877f;margin-top:14px">You get this because of your job alert for "${esc(a.roles)}" at ${a.threshold}%+. Change or pause it under Job alerts: ${esc(site)}</p>
   </div></body></html>`;
 }
+// More than SEPARATE_LIMIT new jobs in one check: one email listing them all, best match first.
+function jobCard(j) {
+  return `<div style="border-top:1px solid #e9ece7;padding:14px 0">
+      <span style="display:inline-block;background:#d7f46a;color:#202720;font-weight:800;border-radius:20px;padding:2px 10px;font-size:13px">${j.score}% match</span>
+      <div style="font-size:17px;font-weight:700;margin:8px 0 2px"><a href="${esc(j.url)}" style="color:#202720;text-decoration:none">${esc(j.title)}</a></div>
+      <div style="font-size:14px;color:#4a524a">${esc(j.company)}${j.location ? " · " + esc(j.location) : ""}${j.salary ? " · " + esc(j.salary) : ""}</div>
+      ${j.matched.length ? `<div style="font-size:13px;color:#80877f;margin-top:4px">Skills you match: ${esc(j.matched.slice(0, 6).join(", "))}</div>` : ""}
+      <a href="${esc(j.url)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:9px;padding:8px 14px;font-weight:700;font-size:13.5px;margin-top:9px">View the job</a>
+    </div>`;
+}
+function digestHtml(groups, total) {
+  const site = `${SITE}/#alerts`;
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:600px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · JOB ALERTS</div>
+    <h1 style="font-size:22px;margin:8px 0 4px">${total} new job matches</h1>
+    ${groups
+      .map(
+        ({ a, jobs }) => `<div style="background:#fff;border-radius:14px;padding:6px 20px 8px;margin-top:14px;border:1px solid #e9ece7">
+      <div style="font-size:13px;color:#80877f;padding:12px 0 2px">Alert: <b style="color:#202720">${esc(a.roles)}</b> · ${esc(a.location || "Anywhere")} · ${a.threshold}%+ · resume <b style="color:#202720">${esc(a.resume.name)}</b></div>
+      ${jobs.map(jobCard).join("")}
+    </div>`,
+      )
+      .join("")}
+    <p style="font-size:13px;margin-top:16px"><a href="${esc(site)}" style="color:#315e48;font-weight:700">Open The Looney Bin</a></p>
+    <p style="font-size:12px;color:#80877f">You get this because of your job alerts. Change, pause or delete them under Job alerts: ${esc(site)}</p>
+  </div></body></html>`;
+}
+const digestText = (groups, total) =>
+  `${total} new job matches\n\n` +
+  groups.map(({ a, jobs }) => `Alert: ${a.roles} · ${a.location || "Anywhere"} · ${a.threshold}%+ · resume ${a.resume.name}\n\n` + jobs.map((j) => `${j.score}% · ${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n${j.url}\n`).join("\n")).join("\n\n") +
+  `\nManage alerts: ${SITE}/#alerts`;
 // Email goes through Gmail (free, no domain needed: GMAIL_USER + GMAIL_APP_PASSWORD) or Resend
 // (RESEND_API_KEY, for a verified domain). Gmail is used when both are set.
 const GMAIL = process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD;
 const emailReady = () => !!(GMAIL || process.env.RESEND_API_KEY);
 let gmail = null;
 async function sendEmail(a, j) {
-  if (!a.email || !emailReady()) return false;
-  const subject = `${j.score}% match: ${j.title} at ${j.company}`,
-    text = `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`;
+  if (!a.email) return false;
+  return deliver(a.email, `${j.score}% match: ${j.title} at ${j.company}`, emailHtml(a, j), `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`);
+}
+async function sendDigest(to, groups) {
+  const all = groups.flatMap((g) => g.jobs),
+    top = all.reduce((x, y) => (y.score > x.score ? y : x));
+  return deliver(to, `${all.length} new job matches · top: ${top.score}% ${top.title} at ${top.company}`, digestHtml(groups, all.length), digestText(groups, all.length));
+}
+async function deliver(to, subject, html, text) {
+  if (!to || !emailReady()) return false;
   if (GMAIL) {
     // GMAIL_USER may be a +address ("you+alerts@gmail.com"): Gmail signs in with the plain
     // address, and the emails show the +address as the sender.
@@ -201,7 +243,7 @@ async function sendEmail(a, j) {
       login = sender.replace(/\+[^@]*@/, "@");
     gmail ||= nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: login, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s+/g, "") } });
     try {
-      await gmail.sendMail({ from: `"The Looney Bin" <${process.env.GMAIL_USER.trim()}>`, to: a.email, subject, html: emailHtml(a, j), text });
+      await gmail.sendMail({ from: `"The Looney Bin" <${process.env.GMAIL_USER.trim()}>`, to, subject, html, text });
       return true;
     } catch (e) {
       log("email failed", e.responseCode || e.code || "");
@@ -214,9 +256,9 @@ async function sendEmail(a, j) {
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: process.env.RESEND_FROM || "The Looney Bin <onboarding@resend.dev>",
-      to: [a.email],
+      to: [to],
       subject,
-      html: emailHtml(a, j),
+      html,
       text,
     }),
     signal: AbortSignal.timeout(20000),
@@ -224,15 +266,16 @@ async function sendEmail(a, j) {
   if (!r.ok) log("email failed", r.status);
   return r.ok;
 }
-async function sendPush(subs, a, j, gone) {
+const jobPush = (a, j) => ({
+  title: `${j.score}% match · ${j.title}`.slice(0, 120),
+  body: `${j.company}${j.location ? " · " + j.location : ""}\nResume: ${a.resume.name}`.slice(0, 240),
+  url: j.url,
+  siteUrl: `${SITE}/#alerts`,
+  tag: j.key.slice(0, 64),
+});
+async function sendPush(subs, message, gone) {
   let sent = 0;
-  const payload = JSON.stringify({
-    title: `${j.score}% match · ${j.title}`.slice(0, 120),
-    body: `${j.company}${j.location ? " · " + j.location : ""}\nResume: ${a.resume.name}`.slice(0, 240),
-    url: j.url,
-    siteUrl: `${SITE}/#alerts`,
-    tag: j.key.slice(0, 64),
-  });
+  const payload = JSON.stringify(message);
   for (const s of subs) {
     try {
       await webpush.sendNotification(s, payload, { TTL: 86400, urgency: "high" });
@@ -259,6 +302,7 @@ async function main() {
     state = loadState(),
     gone = new Set(),
     report = [],
+    results = [],
     searches = new Map();
   log(`${work.alerts.length} alert(s)`);
   for (const a of work.alerts) {
@@ -291,20 +335,45 @@ async function main() {
       candidates.push({ key, score: b.score, matched: b.matched || [], title: j.title, company: j.company || "", location: j.location || "", salary: j.salary || "", url: j.url, snippet: desc.slice(0, 220) });
     }
     candidates.sort((x, y) => y.score - x.score);
-    const toSend = candidates.slice(0, MAX_PER_ALERT),
-      jobs = [];
-    for (const j of toSend) {
-      let ok = false;
-      if (!DRY) {
-        if (a.push && work.subs[a.userId]?.length) ok = (await sendPush(work.subs[a.userId], a, j, gone)) || ok;
-        if (a.email) ok = (await sendEmail(a, j)) || ok;
-      }
-      jobs.push({ key: j.key, score: j.score, title: j.title, company: j.company, url: j.url, notified: ok || DRY });
-    }
-    // More matches than one check sends: the rest go out in the next checks.
+    // More matches than one check sends: the rest go out in the next check.
     for (const j of candidates.slice(MAX_PER_ALERT)) delete seen[j.key];
-    report.push({ id: a.id, jobs });
-    log(`alert ${a.id.slice(0, 8)}: ${found.jobs.length} matching searches, ${candidates.length} at ${a.threshold}%+, sent ${jobs.filter((x) => x.notified).length}${firstRun ? " (first check)" : ""}`);
+    if (candidates.length) results.push({ a, jobs: candidates.slice(0, MAX_PER_ALERT) });
+    else report.push({ id: a.id, jobs: [] });
+    log(`alert ${a.id.slice(0, 8)}: ${found.jobs.length} jobs for this search, ${candidates.length} new at ${a.threshold}%+${firstRun ? " (first check)" : ""}`);
+  }
+  // Send per person. Up to SEPARATE_LIMIT new jobs: one email and one notification per job.
+  // More: one email listing all of them, and the best PUSH_TOP as notifications plus one "+N more".
+  const byUser = new Map();
+  for (const r of results) (byUser.get(r.a.userId) || byUser.set(r.a.userId, []).get(r.a.userId)).push(r);
+  for (const [userId, groups] of byUser) {
+    const subs = work.subs[userId] || [],
+      ranked = groups.flatMap((g) => g.jobs.map((j) => ({ a: g.a, j }))).sort((x, y) => y.j.score - x.j.score),
+      many = ranked.length > SEPARATE_LIMIT,
+      pushed = new Set(),
+      emailed = new Set();
+    if (!DRY) {
+      const pushList = ranked.filter(({ a }) => a.push),
+        emailList = ranked.filter(({ a }) => a.email);
+      if (subs.length && pushList.length) {
+        for (const { a, j } of many ? pushList.slice(0, PUSH_TOP) : pushList) if (await sendPush(subs, jobPush(a, j), gone)) pushed.add(j.key);
+        const rest = many ? pushList.slice(PUSH_TOP) : [];
+        if (rest.length && (await sendPush(subs, { title: `+${rest.length} more job matches`, body: rest.slice(0, 3).map(({ j }) => `${j.score}% ${j.title} · ${j.company}`).join("\n"), url: `${SITE}/#alerts`, siteUrl: `${SITE}/#alerts`, tag: "more-matches" }, gone)))
+          rest.forEach(({ j }) => pushed.add(j.key));
+      }
+      if (emailList.length) {
+        if (many) {
+          const g = groups.filter((x) => x.a.email).map((x) => ({ a: x.a, jobs: x.jobs }));
+          if (await sendDigest(emailList[0].a.email, g)) emailList.forEach(({ j }) => emailed.add(j.key));
+        } else for (const { a, j } of emailList) if (await sendEmail(a, j)) emailed.add(j.key);
+      }
+    }
+    for (const g of groups) {
+      const jobs = g.jobs.map((j) => ({ key: j.key, score: j.score, title: j.title, company: j.company, url: j.url, notified: DRY || pushed.has(j.key) || emailed.has(j.key) }));
+      // Not delivered (e.g. email down, no device): try again next check.
+      if (!DRY) for (const j of jobs) if (!j.notified) delete state.alerts[g.a.id][j.key];
+      report.push({ id: g.a.id, jobs: jobs.filter((j) => j.notified) });
+      log(`alert ${g.a.id.slice(0, 8)}: sent ${jobs.filter((x) => x.notified).length} of ${jobs.length}${many ? " (one combined email)" : ""}`);
+    }
   }
   if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: emailReady() });
   if (!DRY) saveState(state);
