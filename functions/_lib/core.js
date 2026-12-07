@@ -29,6 +29,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user_id)`,
   // notified: 1 = sent, -1 = found outside sending hours and held for the morning email, 0 = not sent.
   `CREATE TABLE IF NOT EXISTS alert_seen (alert_id TEXT NOT NULL, job_key TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, notified INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (alert_id, job_key))`,
+  // Job alerts: each person's time zone for sending hours. tz_auto = 1 follows their device.
+  `CREATE TABLE IF NOT EXISTS alert_prefs (user_id TEXT PRIMARY KEY, tz TEXT NOT NULL, tz_auto INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)`,
   // Job alerts: the last local day each person got their 6 PM recap email.
   `CREATE TABLE IF NOT EXISTS alert_recap (user_id TEXT PRIMARY KEY, day TEXT NOT NULL)`,
   // Emails waiting for the scheduled job to send (invites). A row is deleted once sent.

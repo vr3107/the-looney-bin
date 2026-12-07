@@ -2,6 +2,7 @@
 // GET    /api/alerts            → { alerts, devices, recent, emailReady, publicKey }
 // GET    /api/alerts?from=&to=  → { sent } jobs sent in that range (unix seconds, up to 45 days)
 // POST   /api/alerts            → create or update one alert { id?, resumeId, roles, location, remoteOnly, threshold, push, email, active }
+// POST   /api/alerts { prefs: { tzAuto, tz } } → time zone for sending hours (all alerts)
 // DELETE /api/alerts?id=…       → remove an alert and its history
 import { json, fail, readJson, now, rateOk } from "../_lib/core.js";
 import { vapidKeys } from "../_lib/alerts.js";
@@ -58,8 +59,10 @@ export async function onRequestGet({ request, env, data }) {
       .all(),
   ]);
   const { publicKey } = await vapidKeys(db);
+  const prefs = await db.prepare("SELECT tz, tz_auto FROM alert_prefs WHERE user_id = ?").bind(uid).first();
   const held = await db.prepare("SELECT COUNT(*) AS n FROM alert_seen s JOIN job_alerts a ON a.id = s.alert_id WHERE a.user_id = ? AND s.notified = -1").bind(uid).first();
   return json({
+    prefs: prefs ? { tz: prefs.tz, tzAuto: !!prefs.tz_auto } : null,
     held: held?.n || 0,
     alerts: alerts.results.map(shape),
     devices: devices.results.map((d) => ({ label: d.label, since: d.created_at })),
@@ -75,6 +78,17 @@ export async function onRequestPost({ request, env, data }) {
   if (!(await rateOk(db, `alerts:${uid}`, 30, 600))) return fail("rate_limited", 429);
   const { body, error } = await readJson(request, 4000);
   if (error) return error;
+  // Time zone for sending hours: { prefs: { tzAuto, tz } }. Applies to all of this person's alerts.
+  if (body.prefs) {
+    const tz = body.prefs.tz;
+    if (!validTz(tz)) return fail("invalid_time_zone");
+    const auto = body.prefs.tzAuto === false ? 0 : 1;
+    await db.batch([
+      db.prepare("INSERT INTO alert_prefs (user_id, tz, tz_auto, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET tz = excluded.tz, tz_auto = excluded.tz_auto, updated_at = excluded.updated_at").bind(uid, tz, auto, now()),
+      db.prepare("UPDATE job_alerts SET tz = ? WHERE user_id = ?").bind(tz, uid),
+    ]);
+    return json({ ok: true, prefs: { tz, tzAuto: !!auto } });
+  }
   const roles = String(body.roles || "").replace(/\s+/g, " ").trim().slice(0, 300),
     location = String(body.location || "").replace(/\s+/g, " ").trim().slice(0, 120),
     resumeId = String(body.resumeId || "").slice(0, 160),
@@ -86,7 +100,8 @@ export async function onRequestPost({ request, env, data }) {
   if (!resume) return fail("resume_not_found", 404);
   const t = now(),
     flags = [body.remoteOnly ? 1 : 0, body.push === false ? 0 : 1, body.email === false ? 0 : 1, body.active === false ? 0 : 1],
-    tz = validTz(body.tz) ? body.tz : "America/New_York";
+    chosen = await db.prepare("SELECT tz, tz_auto FROM alert_prefs WHERE user_id = ?").bind(uid).first(),
+    tz = chosen && !chosen.tz_auto ? chosen.tz : validTz(body.tz) ? body.tz : chosen?.tz || "America/New_York";
   if (body.id) {
     const id = String(body.id).slice(0, 64);
     const old = await db.prepare("SELECT resume_id, roles, location, remote_only FROM job_alerts WHERE id = ? AND user_id = ?").bind(id, uid).first();

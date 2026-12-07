@@ -3,7 +3,7 @@
 // chosen match %, that job is sent to this device as a notification and to your email.
 (function () {
   const THRESHOLDS = [60, 70, 75, 80, 85, 90, 95];
-  let state = { alerts: [], devices: [], recent: [], emailReady: false, publicKey: "", loaded: false, error: "" },
+  let state = { alerts: [], devices: [], recent: [], emailReady: false, publicKey: "", loaded: false, error: "", prefs: null, held: 0 },
     editing = null;
 
   const myTz = () => {
@@ -53,6 +53,7 @@
   async function load() {
     try {
       state = { ...state, ...(await api("GET", "/api/alerts")), loaded: true, error: "" };
+      await syncAutoTz();
     } catch (e) {
       state = { ...state, loaded: true, error: errorText(e) };
     }
@@ -109,6 +110,60 @@
       toast("Couldn't show a notification: " + (e.message || e));
     }
   };
+
+  // ---------- time zone for sending hours (6 AM–6 PM) ----------
+  // Automatic follows the device (updated whenever this page is opened somewhere new);
+  // a chosen time zone stays until changed.
+  const US_ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
+  const allZones = () => {
+    try {
+      return Intl.supportedValuesOf("timeZone");
+    } catch {
+      return [...US_ZONES, "America/Toronto", "Europe/London", "Europe/Berlin", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney"];
+    }
+  };
+  const zoneName = (tz) => {
+    try {
+      const short = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value;
+      return `${tz.replace(/_/g, " ")}${short ? ` (${short})` : ""}`;
+    } catch {
+      return tz;
+    }
+  };
+  const effectiveTz = () => (state.prefs && !state.prefs.tzAuto ? state.prefs.tz : myTz());
+  async function syncAutoTz() {
+    // Automatic: keep the saved time zone in step with where this device is.
+    const p = state.prefs;
+    if (p && !p.tzAuto) return;
+    if (p && p.tz === myTz()) return;
+    if (!state.alerts.length && !p) return;
+    try {
+      state.prefs = (await api("POST", "/api/alerts", { prefs: { tzAuto: true, tz: myTz() } })).prefs;
+    } catch {}
+  }
+  window.alertsSetTz = async function (value) {
+    const body = value === "auto" ? { tzAuto: true, tz: myTz() } : { tzAuto: false, tz: value };
+    try {
+      state.prefs = (await api("POST", "/api/alerts", { prefs: body })).prefs;
+      toast(`Sending hours: 6 AM–6 PM, ${zoneName(state.prefs.tz)}.`);
+      render();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  function tzPicker() {
+    const auto = !state.prefs || state.prefs.tzAuto,
+      current = effectiveTz(),
+      zones = allZones(),
+      us = US_ZONES.filter((z) => zones.includes(z)),
+      rest = zones.filter((z) => !US_ZONES.includes(z));
+    const opt = (z) => `<option value="${esc(z)}" ${!auto && z === current ? "selected" : ""}>${esc(zoneName(z))}</option>`;
+    return `<div class="field alert-tz"><label for="al-tz">Send between 6 AM and 6 PM in</label><select id="al-tz" onchange="alertsSetTz(this.value)">
+      <option value="auto" ${auto ? "selected" : ""}>Automatic: where I am now · ${esc(zoneName(myTz()))}</option>
+      <optgroup label="United States">${us.map(opt).join("")}</optgroup>
+      <optgroup label="All time zones">${rest.map(opt).join("")}</optgroup>
+    </select></div>`;
+  }
 
   // ---------- alerts ----------
   window.alertsEdit = function (id) {
@@ -231,11 +286,11 @@
           ${editing ? formHtml() : list}
         </div>
         <div>
-          <div class="card panel"><div class="panelhead"><h3>Notifications</h3><span class="stat-ico">🔔</span></div>${heldLine}${device}${devices}${emailLine}</div>
+          <div class="card panel"><div class="panelhead"><h3>Notifications</h3><span class="stat-ico">🔔</span></div>${heldLine}${device}${devices}${emailLine}${tzPicker()}</div>
         </div>
       </div>
       <div class="card panel" id="alerts-cal"></div>
-      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Matches are sent as soon as they're found between <b>6 AM and 6 PM</b> your time (${esc(myTz().replace(/_/g, " "))}); anything found overnight comes together in one email at 6 AM, and at 6 PM you get one recap email of everything sent that day. Each job is sent once, and the first check of a new alert only sends matches posted in the last day.</p>`;
+      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Matches are sent as soon as they're found between <b>6 AM and 6 PM</b> your time (${esc(zoneName(effectiveTz()))}); anything found overnight comes together in one email at 6 AM, and at 6 PM you get one recap email of everything sent that day. Each job is sent once, and the first check of a new alert only sends matches posted in the last day.</p>`;
     renderCal();
   }
 

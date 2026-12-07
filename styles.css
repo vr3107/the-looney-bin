@@ -3274,3 +3274,5 @@ svg.where-ico {
 .cal-job a { font-weight: 600; color: var(--ink); }
 .cal-score { background: var(--lime); border-radius: 10px; padding: 0 8px; font-weight: 800; font-size: 12.5px; white-space: nowrap; }
 @media (max-width: 860px) { .cal-wrap { grid-template-columns: 1fr; } }
+.alert-tz { margin-top: 12px; }
+.alert-tz select { width: 100%; }
