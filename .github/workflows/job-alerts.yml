@@ -41,7 +41,7 @@ jobs:
           key: alerts-state-${{ github.run_id }}
           restore-keys: alerts-state-
       - name: Check alerts
-        run: node scripts/job-alerts.mjs
+        run: mkdir -p .alerts-state && node scripts/job-alerts.mjs
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
