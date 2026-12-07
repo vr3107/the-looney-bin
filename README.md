@@ -23,7 +23,7 @@ Under **Job alerts**, pick a resume, the job titles to watch, a location and a m
 
 **Turn on email** (one-time, site owner; free, no domain needed): alerts are emailed to each user's own account address (Gmail, Outlook, Yahoo, school or work email all work). They are *sent from* a Gmail account:
 
-1. Create a Gmail account for the site (e.g. `looneybin.alerts@gmail.com`), or use your own.
+1. Create a Gmail account for the site (e.g. `looneybin.alerts@gmail.com`), or use your own. With your own, `GMAIL_USER` can be a +address such as `you+looneybin.alerts@gmail.com`: emails show that as the sender, Gmail signs in with `you@gmail.com`, and the app password comes from that account.
 2. Turn on 2-Step Verification for it (Google Account → Security).
 3. Create an app password: Google Account → Security → *App passwords* (search "App passwords"), name it "Looney Bin". Copy the 16-letter password.
 4. GitHub → this repository → Settings → Secrets and variables → Actions → *New repository secret*: add `GMAIL_USER` (the Gmail address) and `GMAIL_APP_PASSWORD` (the app password).

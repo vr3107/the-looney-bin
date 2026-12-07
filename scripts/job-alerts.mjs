@@ -195,9 +195,13 @@ async function sendEmail(a, j) {
   const subject = `${j.score}% match: ${j.title} at ${j.company}`,
     text = `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`;
   if (GMAIL) {
-    gmail ||= nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s+/g, "") } });
+    // GMAIL_USER may be a +address ("you+alerts@gmail.com"): Gmail signs in with the plain
+    // address, and the emails show the +address as the sender.
+    const sender = process.env.GMAIL_USER.trim(),
+      login = sender.replace(/\+[^@]*@/, "@");
+    gmail ||= nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: login, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s+/g, "") } });
     try {
-      await gmail.sendMail({ from: `"The Looney Bin" <${process.env.GMAIL_USER}>`, to: a.email, subject, html: emailHtml(a, j), text });
+      await gmail.sendMail({ from: `"The Looney Bin" <${process.env.GMAIL_USER.trim()}>`, to: a.email, subject, html: emailHtml(a, j), text });
       return true;
     } catch (e) {
       log("email failed", e.responseCode || e.code || "");
