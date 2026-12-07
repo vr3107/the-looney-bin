@@ -1,0 +1,290 @@
+// Scheduled job-alerts check, run by .github/workflows/job-alerts.yml about every 15 minutes.
+//
+// 1. Proves to the site that it is this repository's workflow (GitHub's signed OIDC token, no secret).
+// 2. Gets the active alerts: resume text, job titles, location, match threshold, devices, jobs already sent.
+// 3. Searches the same sources as "Find roles" and scores each new posting with the same code
+//    the site uses (the site's own js/ files, run in Node).
+// 4. Sends each new job at or above the alert's match % as a notification (web push) and an email
+//    (Resend), then reports back what was sent.
+//
+// Jobs that were checked but didn't qualify are remembered in .alerts-state/seen.json, which the
+// workflow keeps in its GitHub Actions cache, so they aren't scored again. Nothing personal is
+// written to the log.
+//
+// Env: SITE_URL (default https://the-looney-bin.pages.dev), RESEND_API_KEY and RESEND_FROM (optional),
+// ACTIONS_ID_TOKEN_REQUEST_URL/_TOKEN (set by GitHub). DRY_RUN=1 scores without sending or reporting.
+
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import webpush from "web-push";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SITE = (process.env.SITE_URL || "https://the-looney-bin.pages.dev").replace(/\/$/, "");
+const STATE_FILE = path.join(ROOT, ".alerts-state", "seen.json");
+const AUDIENCE = "the-looney-bin-job-alerts";
+const DRY = process.env.DRY_RUN === "1";
+const MAX_PER_ALERT = 8; // most jobs sent for one alert in one check
+const FIRST_RUN_HOURS = 24; // a new alert only sends jobs posted this recently
+const MAX_AGE_DAYS = 14; // older postings are never sent
+const SEEN_DAYS = 60;
+const day = () => Math.floor(Date.now() / 86400000);
+const log = (...a) => console.log("[alerts]", ...a);
+
+// ---------- talking to the site ----------
+async function oidcToken() {
+  if (process.env.ALERTS_TOKEN) return process.env.ALERTS_TOKEN; // local testing only
+  const url = process.env.ACTIONS_ID_TOKEN_REQUEST_URL,
+    bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  if (!url || !bearer) throw new Error("No GitHub OIDC token: run this from the job-alerts workflow (permissions: id-token: write).");
+  const r = await fetch(`${url}&audience=${encodeURIComponent(AUDIENCE)}`, { headers: { Authorization: `Bearer ${bearer}` } });
+  if (!r.ok) throw new Error(`OIDC token request failed: ${r.status}`);
+  return (await r.json()).value;
+}
+let TOKEN = "";
+async function siteApi(method, p, body) {
+  const r = await fetch(SITE + p, {
+    method,
+    headers: { Authorization: `Bearer ${TOKEN}`, Origin: SITE, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${p} → ${r.status} ${j.error || ""}`);
+  return j;
+}
+
+// ---------- the site's own search and scoring code, run in Node ----------
+function decode(s) {
+  return s
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+function siteContext() {
+  const stub = () =>
+    new Proxy(function () {}, {
+      get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : k === "length" ? 0 : stub()),
+      apply: () => stub(),
+      construct: () => stub(),
+    });
+  const memory = new Map();
+  const storage = { getItem: (k) => (memory.has(k) ? memory.get(k) : null), setItem: (k, v) => memory.set(k, String(v)), removeItem: (k) => memory.delete(k) };
+  // Site-relative URLs go to the live site; /api calls carry the workflow's proof of identity.
+  const siteFetch = (url, opts = {}) => {
+    let u = String(url instanceof URL ? url.href : url);
+    if (u.startsWith("/") || !/^https?:/.test(u)) u = new URL(u, SITE + "/").href;
+    if (u.startsWith(SITE + "/api/")) opts = { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${TOKEN}`, Origin: SITE } };
+    return fetch(u, { signal: AbortSignal.timeout(30000), ...opts });
+  };
+  const ctx = {
+    console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+    fetch: siteFetch,
+    URL,
+    URLSearchParams,
+    AbortSignal,
+    AbortController,
+    TextEncoder,
+    TextDecoder,
+    Intl,
+    structuredClone,
+    crypto: globalThis.crypto,
+    Blob,
+    document: stub(),
+    localStorage: storage,
+    sessionStorage: storage,
+    navigator: { userAgent: "LooneyBinJobAlerts", onLine: true },
+    location: { href: SITE + "/", origin: SITE, hostname: new URL(SITE).hostname, pathname: "/", search: "", hash: "" },
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    indexedDB: stub(),
+    requestAnimationFrame: () => 0,
+    history: stub(),
+    CustomEvent: class {},
+    Event: class {},
+    HTMLElement: class {},
+    DOMParser: class {
+      parseFromString(s) {
+        const text = decode(String(s).replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "));
+        return { body: { textContent: text }, querySelectorAll: () => [], querySelector: () => null };
+      }
+    },
+  };
+  ctx.window = ctx;
+  ctx.self = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of ["app-core.js", "location-matching.js", "geo-search.js", "search-relevance.js", "job-search.js", "company-jobs.js", "job-index.js", "job-cards.js", "resume-analysis.js", "tailoring-controls.js", "ats-score.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "js", f), "utf8"), ctx, { filename: f });
+  return ctx;
+}
+
+// All postings for one search (job titles + place), from the same sources as Find roles.
+async function gather(ctx, roles, location) {
+  const run = (code) => vm.runInContext(code, ctx);
+  ctx.__roles = roles;
+  ctx.__loc = String(location || "").trim().toLowerCase();
+  return run(`(async () => {
+    const parsed = parseJobSearch(__roles), terms = parsed.terms, plain = terms.map((t) => t.raw).join(", ") || __roles;
+    const quiet = () => {};
+    const groups = await Promise.all([
+      loadJobicy(quiet).catch(() => []), loadArbeitnow(quiet).catch(() => []), loadRemoteOK(quiet).catch(() => []), loadRemotive(quiet).catch(() => []),
+      loadDiceJobs(plain, __loc, null).catch(() => []),
+      window.loadExtraJobSources(terms, plain, __loc, quiet, null).catch(() => []),
+    ]);
+    const all = uniqueJobs(groups.flat());
+    return { parsed, jobs: all.filter((j) => !jobExcluded(j, parsed.exclude) && jobMatchesLocation(__loc, j.location, j.tags, j.source) && (!terms.length || terms.some((r) => roleRelevance(j, r) > 0))) };
+  })()`);
+}
+
+// ---------- state ----------
+function loadState() {
+  try {
+    return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+  } catch {
+    return { alerts: {} };
+  }
+}
+function saveState(state) {
+  const cutoff = day() - SEEN_DAYS;
+  for (const [id, seen] of Object.entries(state.alerts)) for (const [k, d] of Object.entries(seen)) if (d < cutoff) delete seen[k];
+  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state));
+}
+
+// ---------- sending ----------
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function emailHtml(a, j) {
+  const site = `${SITE}/#alerts`;
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · JOB ALERT</div>
+    <div style="background:#fff;border-radius:14px;padding:22px;margin-top:10px;border:1px solid #e9ece7">
+      <div style="display:inline-block;background:#d7f46a;color:#202720;font-weight:800;border-radius:20px;padding:4px 12px;font-size:14px">${j.score}% match</div>
+      <h1 style="font-size:21px;margin:12px 0 4px">${esc(j.title)}</h1>
+      <div style="font-size:15px;color:#4a524a">${esc(j.company)}${j.location ? " · " + esc(j.location) : ""}</div>
+      ${j.salary ? `<div style="font-size:14px;color:#4a524a;margin-top:4px">${esc(j.salary)}</div>` : ""}
+      <p style="font-size:14px;color:#4a524a;margin:14px 0">Matched against your resume <b>${esc(a.resume.name)}</b>${j.matched.length ? ` · skills: ${esc(j.matched.slice(0, 6).join(", "))}` : ""}.</p>
+      ${j.snippet ? `<p style="font-size:13.5px;line-height:1.5;color:#4a524a;border-left:3px solid #e9ece7;padding-left:10px">${esc(j.snippet)}…</p>` : ""}
+      <a href="${esc(j.url)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:10px;padding:11px 18px;font-weight:700;margin-top:8px">View the job</a>
+      <a href="${esc(site)}" style="display:inline-block;color:#315e48;text-decoration:none;padding:11px 12px;font-weight:600">Open The Looney Bin</a>
+    </div>
+    <p style="font-size:12px;color:#80877f;margin-top:14px">You get this because of your job alert for "${esc(a.roles)}" at ${a.threshold}%+. Change or pause it under Job alerts: ${esc(site)}</p>
+  </div></body></html>`;
+}
+async function sendEmail(a, j) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key || !a.email) return false;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM || "The Looney Bin <onboarding@resend.dev>",
+      to: [a.email],
+      subject: `${j.score}% match: ${j.title} at ${j.company}`,
+      html: emailHtml(a, j),
+      text: `${j.score}% match with your resume "${a.resume.name}"\n\n${j.title}\n${j.company}${j.location ? " · " + j.location : ""}\n\nView the job: ${j.url}\n\nManage alerts: ${SITE}/#alerts`,
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) log("email failed", r.status);
+  return r.ok;
+}
+async function sendPush(subs, a, j, gone) {
+  let sent = 0;
+  const payload = JSON.stringify({
+    title: `${j.score}% match · ${j.title}`.slice(0, 120),
+    body: `${j.company}${j.location ? " · " + j.location : ""}\nResume: ${a.resume.name}`.slice(0, 240),
+    url: j.url,
+    siteUrl: `${SITE}/#alerts`,
+    tag: j.key.slice(0, 64),
+  });
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification(s, payload, { TTL: 86400, urgency: "high" });
+      sent++;
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) gone.add(s.endpoint);
+      else log("push failed", e.statusCode || e.message);
+    }
+  }
+  return sent > 0;
+}
+
+// ---------- main ----------
+async function main() {
+  TOKEN = await oidcToken();
+  const work = await siteApi("GET", "/api/runner/worklist");
+  if (!work.alerts.length) return log("no active alerts");
+  // The push services need a contact for the sender: the site address.
+  if (work.vapid) webpush.setVapidDetails(SITE.startsWith("https:") ? SITE : "https://the-looney-bin.pages.dev", work.vapid.publicKey, work.vapid.privateKey);
+  const ctx = siteContext(),
+    state = loadState(),
+    gone = new Set(),
+    report = [],
+    searches = new Map();
+  log(`${work.alerts.length} alert(s)`);
+  for (const a of work.alerts) {
+    const searchKey = `${a.roles.toLowerCase()}|${a.location.toLowerCase()}`;
+    if (!searches.has(searchKey)) searches.set(searchKey, gather(ctx, a.roles, a.location));
+    let found;
+    try {
+      found = await searches.get(searchKey);
+    } catch (e) {
+      log("search failed", e.message);
+      continue;
+    }
+    const seen = (state.alerts[a.id] ||= {}),
+      sent = new Set(a.seen),
+      firstRun = a.firstRun || !Object.keys(seen).length,
+      now = Date.now(),
+      candidates = [];
+    for (const j of found.jobs) {
+      const key = vm.runInContext("postingKey", ctx)(j.url) || `${j.title}|${j.company}`.toLowerCase();
+      if (seen[key] || sent.has(key)) continue;
+      seen[key] = day();
+      if (a.remoteOnly && !/remote/i.test(`${j.location} ${(j.tags || []).join(" ")} ${j.workplace || ""}`)) continue;
+      const posted = Date.parse(j.published || "");
+      const ageH = Number.isFinite(posted) ? (now - posted) / 3600000 : null;
+      if (ageH !== null && ageH > MAX_AGE_DAYS * 24) continue;
+      if (firstRun && (ageH === null || ageH > FIRST_RUN_HOURS)) continue;
+      const b = ctx.jobScoreBreakdown(j, a.resume.text);
+      if (!b || b.score === null || b.score < a.threshold) continue;
+      const desc = String(j.description || "").replace(/\s+/g, " ").trim();
+      candidates.push({ key, score: b.score, matched: b.matched || [], title: j.title, company: j.company || "", location: j.location || "", salary: j.salary || "", url: j.url, snippet: desc.slice(0, 220) });
+    }
+    candidates.sort((x, y) => y.score - x.score);
+    const toSend = candidates.slice(0, MAX_PER_ALERT),
+      jobs = [];
+    for (const j of toSend) {
+      let ok = false;
+      if (!DRY) {
+        if (a.push && work.subs[a.userId]?.length) ok = (await sendPush(work.subs[a.userId], a, j, gone)) || ok;
+        if (a.email) ok = (await sendEmail(a, j)) || ok;
+      }
+      jobs.push({ key: j.key, score: j.score, title: j.title, company: j.company, url: j.url, notified: ok || DRY });
+    }
+    // More matches than one check sends: the rest go out in the next checks.
+    for (const j of candidates.slice(MAX_PER_ALERT)) delete seen[j.key];
+    report.push({ id: a.id, jobs });
+    log(`alert ${a.id.slice(0, 8)}: ${found.jobs.length} matching searches, ${candidates.length} at ${a.threshold}%+, sent ${jobs.filter((x) => x.notified).length}${firstRun ? " (first check)" : ""}`);
+  }
+  if (!DRY) await siteApi("POST", "/api/runner/report", { alerts: report, goneEndpoints: [...gone], emailReady: !!process.env.RESEND_API_KEY });
+  if (!DRY) saveState(state);
+}
+
+main().catch((e) => {
+  console.error("[alerts] failed:", e.message);
+  process.exit(1);
+});

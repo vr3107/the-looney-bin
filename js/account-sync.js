@@ -140,6 +140,8 @@
     });
     return pushing;
   }
+  // Save right away (used before creating a job alert, which needs the resume on the server).
+  window.accountSyncNow = () => (clearTimeout(timer), push());
   function schedule() {
     clearTimeout(timer);
     setState("Saving…");

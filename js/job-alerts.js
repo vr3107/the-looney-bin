@@ -1,0 +1,243 @@
+// Job alerts: saved searches the scheduled check (GitHub Actions, every ~15 minutes) runs for
+// you while the site is closed. When a new posting matches the chosen resume at or above the
+// chosen match %, that job is sent to this device as a notification and to your email.
+(function () {
+  const THRESHOLDS = [60, 70, 75, 80, 85, 90, 95];
+  let state = { alerts: [], devices: [], recent: [], emailReady: false, publicKey: "", loaded: false, error: "" },
+    editing = null;
+
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+  const deviceLabel = () => {
+    const ua = navigator.userAgent;
+    const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "This device";
+    const br = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "";
+    return br ? `${os} · ${br}` : os;
+  };
+  const keyBytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const baseResumes = () => (data.resumes || []).filter((r) => !r.jobId && String(r.text || "").trim());
+  const resumeName = (id) => {
+    const r = (data.resumes || []).find((x) => x.id === id);
+    return r ? (typeof resumeDisplayName === "function" ? resumeDisplayName(r) : r.name || "Resume") : "A resume that was removed";
+  };
+  const ago = (sec) => {
+    if (!sec) return "not yet";
+    const m = Math.round((Date.now() / 1000 - sec) / 60);
+    return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  };
+
+  async function api(method, path, body) {
+    const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || "request_failed"), { code: j.error, info: j });
+    return j;
+  }
+  const errorText = (e) =>
+    ({
+      resume_not_found: "That resume hasn't finished saving to your account yet. Wait a few seconds and try again.",
+      roles_required: "Enter at least one job title to watch for.",
+      too_many_alerts: "You can have up to 10 alerts. Remove one first.",
+      too_many_devices: "Notifications are on for 10 devices already. Turn them off on one first.",
+      rate_limited: "Too many changes in a short time. Wait a few minutes and try again.",
+      sign_in_required: "Sign in again to manage alerts.",
+    })[e.code] || "That didn't work. Check your connection and try again.";
+
+  async function load() {
+    try {
+      state = { ...state, ...(await api("GET", "/api/alerts")), loaded: true, error: "" };
+    } catch (e) {
+      state = { ...state, loaded: true, error: errorText(e) };
+    }
+    render();
+  }
+
+  // ---------- this device's notifications ----------
+  async function registration() {
+    return (await navigator.serviceWorker.getRegistration("/")) || navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  }
+  async function currentSub() {
+    if (!pushSupported()) return null;
+    try {
+      return await (await registration()).pushManager.getSubscription();
+    } catch {
+      return null;
+    }
+  }
+  window.alertsEnablePush = async function () {
+    try {
+      if (!state.publicKey) await load();
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") return toast("Notifications are blocked for this site. Allow them in your browser or phone settings.");
+      const reg = await registration();
+      await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(state.publicKey) });
+      await api("POST", "/api/push", { ...sub.toJSON(), label: deviceLabel() });
+      toast("Notifications are on for this device.");
+      await load();
+    } catch (e) {
+      toast(e.code ? errorText(e) : "Couldn't turn on notifications here: " + (e.message || e));
+    }
+  };
+  window.alertsDisablePush = async function () {
+    const sub = await currentSub();
+    if (sub) {
+      await api("DELETE", "/api/push", { endpoint: sub.endpoint }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+    }
+    toast("Notifications are off for this device.");
+    load();
+  };
+  window.alertsTestPush = async function () {
+    try {
+      const reg = await registration();
+      await reg.showNotification("Test: Senior Data Engineer · Example Co", {
+        body: "92% match with your resume · Remote, US\nThis is how job alerts will look.",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
+        data: { url: location.origin + "/", siteUrl: "/" },
+      });
+    } catch (e) {
+      toast("Couldn't show a notification: " + (e.message || e));
+    }
+  };
+
+  // ---------- alerts ----------
+  window.alertsEdit = function (id) {
+    editing = id === "new" ? { id: "", resumeId: data.activeResumeId || baseResumes()[0]?.id || "", roles: (window.activeResume && window.activeResume()?.targetRoles) || data.profile?.role || "", location: data.profile?.location || "United States", remoteOnly: false, threshold: 80, push: true, email: true, active: true } : { ...state.alerts.find((a) => a.id === id) };
+    render();
+    document.getElementById("al-roles")?.focus();
+  };
+  window.alertsCancel = function () {
+    editing = null;
+    render();
+  };
+  window.alertsSave = async function (ev) {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const body = {
+      id: editing?.id || undefined,
+      resumeId: f.get("resumeId"),
+      roles: f.get("roles"),
+      location: f.get("location"),
+      remoteOnly: f.get("remoteOnly") === "on",
+      threshold: Number(f.get("threshold")),
+      push: f.get("push") === "on",
+      email: f.get("email") === "on",
+      active: editing?.active !== false,
+    };
+    try {
+      if (typeof window.accountSyncNow === "function") await window.accountSyncNow().catch(() => {});
+      await api("POST", "/api/alerts", body);
+      editing = null;
+      toast(body.id ? "Alert updated." : "Alert created. The first check runs within about 15 minutes.");
+      load();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  window.alertsToggle = async function (id) {
+    const a = state.alerts.find((x) => x.id === id);
+    if (!a) return;
+    try {
+      await api("POST", "/api/alerts", { ...a, active: !a.active });
+      load();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  window.alertsDelete = async function (id) {
+    if (!confirm("Delete this alert? Jobs it already sent stay in your notifications and email.")) return;
+    try {
+      await api("DELETE", "/api/alerts?id=" + encodeURIComponent(id));
+      toast("Alert deleted.");
+      load();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+
+  function formHtml() {
+    const e = editing,
+      resumes = baseResumes();
+    if (!resumes.length) return `<div class="empty" style="padding:22px"><strong>Add a resume first.</strong><p>Alerts compare new jobs with one of your resumes. Upload one under My profile.</p><button class="btn btn-sm" onclick="navigate('profile')">Go to My profile</button></div>`;
+    return `<form class="alert-form" onsubmit="alertsSave(event)">
+      <div class="field"><label for="al-resume">Resume to match</label><select id="al-resume" name="resumeId">${resumes.map((r) => `<option value="${esc(r.id)}" ${r.id === e.resumeId ? "selected" : ""}>${esc(resumeName(r.id))}</option>`).join("")}</select></div>
+      <div class="field"><label for="al-roles">Job titles to watch (comma-separated)</label><input id="al-roles" name="roles" required maxlength="300" value="${esc(e.roles || "")}" placeholder="e.g. Data Engineer, Analytics Engineer"></div>
+      <div class="alert-grid">
+        <div class="field"><label for="al-loc">Location</label><input id="al-loc" name="location" maxlength="120" value="${esc(e.location || "")}" placeholder="United States, Ohio, Cleveland, OH…"></div>
+        <div class="field"><label for="al-th">Notify me at</label><select id="al-th" name="threshold">${THRESHOLDS.map((t) => `<option value="${t}" ${t === e.threshold ? "selected" : ""}>${t}% match or higher</option>`).join("")}</select></div>
+      </div>
+      <div class="alert-checks">
+        <label><input type="checkbox" name="remoteOnly" ${e.remoteOnly ? "checked" : ""}> Remote jobs only</label>
+        <label><input type="checkbox" name="push" ${e.push !== false ? "checked" : ""}> Phone / browser notification</label>
+        <label><input type="checkbox" name="email" ${e.email !== false ? "checked" : ""}> Email</label>
+      </div>
+      <div class="modalactions"><button type="button" class="btn" onclick="alertsCancel()">Cancel</button><button class="btn btn-primary">${e.id ? "Save changes" : "Create alert"}</button></div>
+    </form>`;
+  }
+
+  async function render() {
+    const box = document.getElementById("alerts-body");
+    if (!box) return;
+    if (!state.loaded) {
+      box.innerHTML = `<div class="card panel"><p class="muted">Loading your alerts…</p></div>`;
+      return;
+    }
+    const sub = await currentSub(),
+      perm = pushSupported() ? Notification.permission : "unsupported",
+      email = (typeof lbCurrentUser === "function" && lbCurrentUser()?.email) || "your account email";
+    let device;
+    if (!pushSupported()) {
+      device = isIOS() && !standalone()
+        ? `<p>On iPhone, notifications work once the site is on your home screen:</p><ol class="alert-steps"><li>Tap the <b>Share</b> button in Safari.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>Looney Bin</b> from your home screen, sign in, and come back to <b>Job alerts</b> to turn notifications on.</li></ol>`
+        : `<p>This browser can't receive notifications. Use Chrome, Edge, Firefox or Safari (iPhone: add the site to your home screen first).</p>`;
+    } else if (sub && perm === "granted") {
+      device = `<p><b>✓ Notifications are on for this device.</b></p><div class="alert-actions"><button class="btn btn-sm" onclick="alertsTestPush()">Show a test notification</button><button class="btn btn-sm" onclick="alertsDisablePush()">Turn off here</button></div>`;
+    } else if (perm === "denied") {
+      device = `<p>Notifications are blocked for this site. Allow them in your ${isIOS() ? "iPhone Settings → Notifications → Looney Bin" : "browser's site settings"}, then reload this page.</p>`;
+    } else {
+      device = `<p>Get a notification on this device when a matching job is posted.</p><button class="btn btn-primary btn-sm" onclick="alertsEnablePush()">Turn on notifications</button>`;
+    }
+    const devices = state.devices.length ? `<p class="muted small">Devices getting notifications: ${state.devices.map((d) => esc(d.label || "Device")).join(", ")}</p>` : "";
+    const emailLine = state.emailReady ? `<p class="muted small">Emails go to <b>${esc(email)}</b>.</p>` : `<p class="muted small">Email alerts will start once email sending is connected for the site (see README → Job alerts). Notifications work without it.</p>`;
+    const list = state.alerts.length
+      ? state.alerts
+          .map(
+            (a) => `<div class="alert-row ${a.active ? "" : "off"}">
+        <div><div class="alert-title">${esc(a.roles)}</div>
+        <div class="muted small">${esc(resumeName(a.resumeId))} · ${esc(a.location || "Anywhere")}${a.remoteOnly ? " · remote only" : ""} · <b>${a.threshold}%+</b> · ${[a.push && "notification", a.email && "email"].filter(Boolean).join(" + ") || "no channel"}</div>
+        <div class="muted small">${a.active ? `Last checked ${ago(a.lastRun)}` : "Paused"}</div></div>
+        <div class="alert-actions"><button class="btn btn-sm" onclick="alertsToggle('${esc(a.id)}')">${a.active ? "Pause" : "Resume"}</button><button class="btn btn-sm" onclick="alertsEdit('${esc(a.id)}')">Edit</button><button class="btn btn-sm" onclick="alertsDelete('${esc(a.id)}')" aria-label="Delete alert">Delete</button></div>
+      </div>`,
+          )
+          .join("")
+      : `<p class="muted">No alerts yet. Create one to get new matching jobs sent to you.</p>`;
+    const recent = state.recent.length
+      ? state.recent.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a> · ${esc(r.company)} · <b>${r.score}%</b> <span class="muted small">${ago(r.at)}</span></li>`).join("")
+      : `<li class="muted">Nothing sent yet.</li>`;
+    box.innerHTML = `
+      ${state.error ? `<div class="card panel"><p>${esc(state.error)}</p></div>` : ""}
+      <div class="alerts-layout">
+        <div class="card panel">
+          <div class="panelhead"><h3>Your alerts</h3>${editing ? "" : `<button class="btn btn-primary btn-sm" onclick="alertsEdit('new')">+ New alert</button>`}</div>
+          ${editing ? formHtml() : list}
+        </div>
+        <div>
+          <div class="card panel"><div class="panelhead"><h3>Notifications</h3><span class="stat-ico">🔔</span></div>${device}${devices}${emailLine}</div>
+          <div class="card panel"><div class="panelhead"><h3>Recently sent</h3></div><ul class="alert-recent">${recent}</ul></div>
+        </div>
+      </div>
+      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Each job is sent once. The first check of a new alert only sends matches posted in the last day.</p>`;
+  }
+
+  window.renderAlertsPage = function () {
+    render();
+    load();
+  };
+  // Register the service worker early so a tapped notification can open the site.
+  if (pushSupported()) window.addEventListener("load", () => registration().catch(() => {}));
+  // Opened from the home screen or a notification with #alerts → go straight to the page.
+  if (location.hash === "#alerts") document.addEventListener("DOMContentLoaded", () => typeof navigate === "function" && navigate("alerts"));
+})();

@@ -2,9 +2,13 @@
 // changes data, loads the signed-in user, and blocks everything except the
 // sign-in endpoints for visitors who aren't signed in.
 import { ensureSchema, fail, getSessionUser, sameOrigin, now } from "../_lib/core.js";
+import { verifyRunner } from "../_lib/alerts.js";
 
 const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/google", "/api/auth/config", "/api/auth/me", "/api/auth/signout"]);
 const AI_DAILY_LIMIT = 60;
+// The scheduled job-alerts check (GitHub Actions, verified by GitHub's signed token) may use
+// only these: its own work list and report, and the job boards that need a server.
+const RUNNER_PATHS = new Set(["/api/runner/worklist", "/api/runner/report", "/api/boards", "/api/dice-search", "/api/workday"]);
 
 function secure(response) {
   const r = new Response(response.body, response);
@@ -19,6 +23,19 @@ export async function onRequest(context) {
     path = new URL(request.url).pathname.replace(/\/+$/, ""),
     reading = request.method === "GET" || request.method === "HEAD";
   if (request.method === "OPTIONS") return secure(new Response(null, { status: 204 }));
+  if (RUNNER_PATHS.has(path) && /^Bearer /.test(request.headers.get("Authorization") || "")) {
+    if (!env.DB?.prepare) return secure(fail("accounts_not_configured", 503));
+    try {
+      await ensureSchema(env.DB);
+      data.user = await verifyRunner(request, env);
+      if (!data.user) return secure(fail("runner_not_verified", 401));
+      return secure(await next());
+    } catch (e) {
+      console.error("runner error", path, e?.message);
+      return secure(fail("server_error", 500));
+    }
+  }
+  if (path.startsWith("/api/runner/")) return secure(fail("runner_not_verified", 401));
   if (!reading && !sameOrigin(request)) return secure(fail("same_origin_required", 403));
   if (!env.DB?.prepare) return secure(fail("accounts_not_configured", 503));
   try {

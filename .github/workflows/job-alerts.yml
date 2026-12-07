@@ -1,0 +1,54 @@
+# Job alerts: checks new postings for everyone's active alerts about every 15 minutes and sends
+# matches by notification and email. See scripts/job-alerts.mjs.
+#
+# No site secret is needed: the site verifies GitHub's signed token for this workflow on main.
+# Optional repository secrets for email: RESEND_API_KEY, RESEND_FROM (e.g. "The Looney Bin <alerts@yourdomain.com>").
+name: Job alerts
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only score jobs; don't send or record anything"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: job-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install web-push
+        run: npm install --no-save --no-package-lock --silent web-push@3.6.7
+      - name: Restore checked-jobs list
+        uses: actions/cache/restore@v4
+        with:
+          path: .alerts-state
+          key: alerts-state-${{ github.run_id }}
+          restore-keys: alerts-state-
+      - name: Check alerts
+        run: node scripts/job-alerts.mjs
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM: ${{ secrets.RESEND_FROM }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      - name: Save checked-jobs list
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .alerts-state
+          key: alerts-state-${{ github.run_id }}

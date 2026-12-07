@@ -12,6 +12,19 @@ python3 -m http.server 8080
 
 Then open [http://localhost:8080](http://localhost:8080).
 
+## Job alerts
+
+Under **Job alerts**, pick a resume, the job titles to watch, a location and a match level (60–95%). New postings are checked about every 15 minutes, even when the site is closed, from the same sources and with the same match scoring as **Find roles**. Every new job at or above your level is sent to you individually, as a phone/browser notification and an email, with the job title, company, match % and a link to the posting. Each job is sent once; the first check of a new alert only sends jobs posted in the last day.
+
+**Turn on phone notifications**
+
+- **iPhone (iOS 16.4+):** open the site in Safari → Share → *Add to Home Screen*. Open *Looney Bin* from the home screen, sign in, go to **Job alerts** → *Turn on notifications*.
+- **Android / desktop:** open **Job alerts** → *Turn on notifications* and allow them.
+
+**Turn on email** (one-time, site owner): create a free [Resend](https://resend.com) account using the address that should receive alerts, create an API key, and add it as a repository secret named `RESEND_API_KEY` (GitHub → Settings → Secrets and variables → Actions). Without a verified domain, Resend only delivers to that account's own address; to email other users, verify a domain in Resend and add `RESEND_FROM` (e.g. `The Looney Bin <alerts@yourdomain.com>`).
+
+**How it runs:** `.github/workflows/job-alerts.yml` runs `scripts/job-alerts.mjs` on GitHub Actions. It proves who it is with GitHub's signed OIDC token (checked by `functions/_lib/alerts.js`: this repository, `main`, this workflow), so no site secret is stored anywhere. The notification keys are created by the site on first use and kept in the database. Jobs already checked are remembered in the workflow's cache; only jobs actually sent are stored in the database. GitHub pauses scheduled workflows after 60 days without repository activity; re-enable it under Actions → Job alerts if that happens. To test without sending anything: Actions → Job alerts → *Run workflow* with **dry run** ticked.
+
 ## Project layout
 
 Flowcharts of how the app works and how every file connects: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

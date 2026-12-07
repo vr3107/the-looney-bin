@@ -1,0 +1,94 @@
+// Job alerts for the signed-in person.
+// GET    /api/alerts            → { alerts, devices, recent, emailReady, publicKey }
+// POST   /api/alerts            → create or update one alert { id?, resumeId, roles, location, remoteOnly, threshold, push, email, active }
+// DELETE /api/alerts?id=…       → remove an alert and its history
+import { json, fail, readJson, now, rateOk } from "../_lib/core.js";
+import { vapidKeys } from "../_lib/alerts.js";
+
+const MAX_ALERTS = 10;
+const THRESHOLDS = [60, 70, 75, 80, 85, 90, 95];
+const newId = () => crypto.randomUUID();
+const shape = (r) => ({
+  id: r.id,
+  resumeId: r.resume_id,
+  roles: r.roles,
+  location: r.location,
+  remoteOnly: !!r.remote_only,
+  threshold: r.threshold,
+  push: !!r.push,
+  email: !!r.email,
+  active: !!r.active,
+  createdAt: r.created_at,
+  lastRun: r.last_run,
+});
+
+export async function onRequestGet({ env, data }) {
+  const db = env.DB,
+    uid = data.user.id;
+  const [alerts, devices, recent] = await Promise.all([
+    db.prepare("SELECT * FROM job_alerts WHERE user_id = ? ORDER BY created_at").bind(uid).all(),
+    db.prepare("SELECT label, created_at FROM push_subs WHERE user_id = ? ORDER BY created_at").bind(uid).all(),
+    db
+      .prepare("SELECT s.alert_id, s.title, s.company, s.url, s.score, s.at FROM alert_seen s JOIN job_alerts a ON a.id = s.alert_id WHERE a.user_id = ? AND s.notified = 1 ORDER BY s.at DESC LIMIT 25")
+      .bind(uid)
+      .all(),
+  ]);
+  const { publicKey } = await vapidKeys(db);
+  return json({
+    alerts: alerts.results.map(shape),
+    devices: devices.results.map((d) => ({ label: d.label, since: d.created_at })),
+    recent: recent.results,
+    emailReady: (await db.prepare("SELECT value FROM settings WHERE key = 'alerts_email_ready'").first())?.value === "1",
+    publicKey,
+  });
+}
+
+export async function onRequestPost({ request, env, data }) {
+  const db = env.DB,
+    uid = data.user.id;
+  if (!(await rateOk(db, `alerts:${uid}`, 30, 600))) return fail("rate_limited", 429);
+  const { body, error } = await readJson(request, 4000);
+  if (error) return error;
+  const roles = String(body.roles || "").replace(/\s+/g, " ").trim().slice(0, 300),
+    location = String(body.location || "").replace(/\s+/g, " ").trim().slice(0, 120),
+    resumeId = String(body.resumeId || "").slice(0, 160),
+    threshold = Number(body.threshold);
+  if (!roles) return fail("roles_required");
+  if (!THRESHOLDS.includes(threshold)) return fail("invalid_threshold");
+  // The resume must be one of this person's saved resumes (synced to the account).
+  const resume = resumeId && (await db.prepare("SELECT 1 FROM docs WHERE user_id = ? AND kind = 'resume' AND id = ?").bind(uid, resumeId).first());
+  if (!resume) return fail("resume_not_found", 404);
+  const t = now(),
+    flags = [body.remoteOnly ? 1 : 0, body.push === false ? 0 : 1, body.email === false ? 0 : 1, body.active === false ? 0 : 1];
+  if (body.id) {
+    const id = String(body.id).slice(0, 64);
+    const old = await db.prepare("SELECT resume_id, roles, location, remote_only FROM job_alerts WHERE id = ? AND user_id = ?").bind(id, uid).first();
+    if (!old) return fail("not_found", 404);
+    // A different search starts fresh: jobs already seen for the old one could be new matches now.
+    const changed = old.resume_id !== resumeId || old.roles !== roles || old.location !== location || old.remote_only !== flags[0];
+    const stmts = [
+      db
+        .prepare("UPDATE job_alerts SET resume_id = ?, roles = ?, location = ?, remote_only = ?, threshold = ?, push = ?, email = ?, active = ?, updated_at = ?" + (changed ? ", last_run = NULL" : "") + " WHERE id = ? AND user_id = ?")
+        .bind(resumeId, roles, location, ...flags.slice(0, 1), threshold, ...flags.slice(1), t, id, uid),
+    ];
+    if (changed) stmts.push(db.prepare("DELETE FROM alert_seen WHERE alert_id = ?").bind(id));
+    await db.batch(stmts);
+    return json({ ok: true, id });
+  }
+  const count = (await db.prepare("SELECT COUNT(*) AS n FROM job_alerts WHERE user_id = ?").bind(uid).first()).n;
+  if (count >= MAX_ALERTS) return fail("too_many_alerts", 409, { max: MAX_ALERTS });
+  const id = newId();
+  await db
+    .prepare("INSERT INTO job_alerts (id, user_id, resume_id, roles, location, remote_only, threshold, push, email, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, uid, resumeId, roles, location, flags[0], threshold, flags[1], flags[2], flags[3], t, t)
+    .run();
+  return json({ ok: true, id });
+}
+
+export async function onRequestDelete({ request, env, data }) {
+  const id = new URL(request.url).searchParams.get("id") || "";
+  const row = await env.DB.prepare("SELECT 1 FROM job_alerts WHERE id = ? AND user_id = ?").bind(id, data.user.id).first();
+  if (!row) return fail("not_found", 404);
+  await env.DB.batch([env.DB.prepare("DELETE FROM alert_seen WHERE alert_id = ?").bind(id), env.DB.prepare("DELETE FROM job_alerts WHERE id = ? AND user_id = ?").bind(id, data.user.id)]);
+  return json({ ok: true });
+}

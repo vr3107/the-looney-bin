@@ -155,7 +155,9 @@ function navigate(p) {
     discover: "Find roles",
     tracker: "Applications",
     profile: "My profile",
+    alerts: "Job alerts",
   }[p];
+  if (p === "alerts" && typeof window.renderAlertsPage === "function") window.renderAlertsPage();
   if (p === "discover") renderJobs();
   if (p === "tracker") renderTracker();
   window.scrollTo({ top: 0, behavior: "smooth" });

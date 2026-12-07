@@ -4,6 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f6f7f4" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Looney Bin" />
     <title>The Looney Bin — your next role, in focus</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -40,6 +44,9 @@
           <nav class="nav">
             <button data-page="profile">
               <span class="ico">◎</span>My profile
+            </button
+            ><button data-page="alerts">
+              <span class="ico">🔔</span>Job alerts
             </button>
           </nav>
         </div>
@@ -388,6 +395,18 @@
               <div class="table-wrap" id="trackerwrap"></div>
             </div>
           </section>
+          <section id="page-alerts" class="hidden">
+            <div class="pagehead">
+              <div>
+                <div class="eyebrow">JOB ALERTS</div>
+                <h1>New matches, sent to you.</h1>
+                <div class="sub">
+                  Pick a resume and the roles you want. New postings are checked about every 15 minutes, and any job that matches your resume at or above your chosen % is sent to your phone and email.
+                </div>
+              </div>
+            </div>
+            <div id="alerts-body"></div>
+          </section>
           <section id="page-profile" class="hidden">
             <div class="pagehead">
               <div>
@@ -511,6 +530,7 @@
             <span class="ico">⌂</span>Home</button
           ><button data-page="discover"><span class="ico">⌕</span>Find</button
           ><button data-page="tracker"><span class="ico">▤</span>Tracker</button
+          ><button data-page="alerts"><span class="ico">🔔</span>Alerts</button
           ><button data-page="profile">
             <span class="ico">◎</span>Profile
           </button>
@@ -546,6 +566,7 @@
     <script src="js/ai-tailoring.js" defer></script>
     <script src="js/cover-letter.js" defer></script>
     <script src="js/tailor-studio.js" defer></script>
+    <script src="js/job-alerts.js" defer></script>
     <script src="js/account-sync.js" defer></script>
   </body>
 </html>

@@ -22,6 +22,12 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rate (key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, type TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS events_user ON events(user_id, id)`,
+  // Job alerts: saved searches checked on a schedule; notifications go to the person's devices and email.
+  `CREATE TABLE IF NOT EXISTS job_alerts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, resume_id TEXT NOT NULL, roles TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', remote_only INTEGER NOT NULL DEFAULT 0, threshold INTEGER NOT NULL DEFAULT 80, push INTEGER NOT NULL DEFAULT 1, email INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_run INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS job_alerts_user ON job_alerts (user_id)`,
+  `CREATE TABLE IF NOT EXISTS push_subs (endpoint_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS push_subs_user ON push_subs (user_id)`,
+  `CREATE TABLE IF NOT EXISTS alert_seen (alert_id TEXT NOT NULL, job_key TEXT NOT NULL, score INTEGER NOT NULL DEFAULT 0, notified INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', company TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (alert_id, job_key))`,
   `CREATE TABLE IF NOT EXISTS usage (user_id TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, day, kind))`,
 ];
 let schemaReady;
