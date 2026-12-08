@@ -290,7 +290,7 @@
         </div>
       </div>
       <div class="card panel" id="alerts-cal"></div>
-      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Matches are sent as soon as they're found between <b>6 AM and 6 PM</b> your time (${esc(zoneName(effectiveTz()))}); anything found overnight comes together in one email at 6 AM, and at 6 PM you get one recap email of everything sent that day. Each job is sent once, and the first check of a new alert only sends matches posted in the last day.</p>`;
+      <p class="muted small">New postings are checked about every 15 minutes from the same sources and match scoring as Find roles. Matches are sent as soon as they're found between <b>6 AM and 6 PM</b> your time (${esc(zoneName(effectiveTz()))}); anything found overnight comes together in one email at 6 AM, and at 6 PM you get one recap email of everything sent that day. Only newly posted jobs (posted in the last 2 days) are sent, each once; the first check of a new alert only sends matches posted in the last day.</p>`;
     renderCal();
   }
 

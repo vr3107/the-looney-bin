@@ -56,7 +56,10 @@ function localHour(tz) {
   }
 }
 const FIRST_RUN_HOURS = 24; // a new alert only sends jobs posted this recently
-const MAX_AGE_DAYS = 14; // older postings are never sent
+// Only newly posted jobs are sent: posted within this many hours (job boards often give only the day,
+// e.g. Workday's "Posted Yesterday", hence two days). Jobs with no posting date are not sent, since
+// they may be old postings the checker just hadn't read before.
+const FRESH_HOURS = 48;
 const SEEN_DAYS = 60;
 const day = () => Math.floor(Date.now() / 86400000);
 const log = (...a) => console.log("[alerts]", ...a);
@@ -396,7 +399,7 @@ async function main() {
       if (a.remoteOnly && !/remote/i.test(`${j.location} ${(j.tags || []).join(" ")} ${j.workplace || ""}`)) continue;
       const posted = Date.parse(j.published || "");
       const ageH = Number.isFinite(posted) ? (now - posted) / 3600000 : null;
-      if (ageH !== null && ageH > MAX_AGE_DAYS * 24) continue;
+      if (ageH === null || ageH > FRESH_HOURS) continue;
       if (firstRun && (ageH === null || ageH > FIRST_RUN_HOURS)) continue;
       const b = ctx.jobScoreBreakdown(j, a.resume.text);
       if (!b || b.score === null || b.score < a.threshold) continue;

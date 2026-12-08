@@ -14,7 +14,7 @@ Then open [http://localhost:8080](http://localhost:8080).
 
 ## Job alerts
 
-Under **Job alerts**, pick a resume, the job titles to watch, a location and a match level (60–95%). New postings are checked about every 15 minutes, even when the site is closed, from the same sources and with the same match scoring as **Find roles**. Every new job at or above your level is sent to you individually, as a phone/browser notification and an email, with the job title, company, match % and a link to the posting. Matches are sent as soon as they're found between 6 AM and 6 PM in your time zone; anything found overnight comes together in one email (and one round of notifications) at 6 AM, and at 6 PM a recap email lists every job sent that day. Each job is sent once; the first check of a new alert only sends jobs posted in the last day.
+Under **Job alerts**, pick a resume, the job titles to watch, a location and a match level (60–95%). New postings are checked about every 15 minutes, even when the site is closed, from the same sources and with the same match scoring as **Find roles**. Every new job at or above your level is sent to you individually, as a phone/browser notification and an email, with the job title, company, match % and a link to the posting. Matches are sent as soon as they're found between 6 AM and 6 PM in your time zone; anything found overnight comes together in one email (and one round of notifications) at 6 AM, and at 6 PM a recap email lists every job sent that day. Only newly posted jobs are sent (posted in the last 2 days), each once; the first check of a new alert only sends jobs posted in the last day.
 
 **Turn on phone notifications**
 
