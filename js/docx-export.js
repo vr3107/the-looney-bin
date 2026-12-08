@@ -144,8 +144,45 @@ function docxPara(runs, ppr = "") {
 // ---------------------------------------------------------------------------
 const RESUME_BULLET_RE = /^(\s*)[•●▪◦*-](?:\s*[•●▪◦])*\s+/;
 const RESUME_LABEL_RE = /^([A-Z][A-Za-z0-9 &/,.+()'-]{1,45}:)\s*(.*)$/;
+// Word's letter-spaced headings come out of a PDF as "P R O F E S S I O N A L S U M M A R Y".
+// Rebuild the words ("PROFESSIONAL SUMMARY") from the usual resume heading vocabulary, so the
+// sections are found, scored and kept as normal headings in downloads.
+const SPACED_HEADING_WORDS = "professional summary career executive personal profile objective about me technical core relevant key skills skill competencies technologies tools tool work employment experience experiences history selected academic personal projects project education background and coursework certifications certification licenses license credentials achievements achievement awards award honors honor leadership publications volunteer volunteering languages interests activities accomplishments additional information contact details strengths areas of expertise expertise highlights qualifications summary internships internship training courses references".split(" ");
+function unspaceHeading(line) {
+  let raw = String(line || ""),
+    t = raw.trim();
+  // Single letters (or &) separated by spaces, at least four of them: "S K I L L S".
+  if (!/^(?:[A-Za-z&]\s{1,3}){3,}[A-Za-z&]:?$/.test(t)) return raw;
+  let colon = t.endsWith(":") ? ":" : "",
+    compact = t.replace(/[\s:]/g, ""),
+    lower = compact.toLowerCase(),
+    best = new Array(lower.length + 1).fill(null);
+  best[0] = [];
+  for (let i = 0; i < lower.length; i++) {
+    if (!best[i]) continue;
+    if (lower[i] === "&") {
+      if (!best[i + 1]) best[i + 1] = [...best[i], "&"];
+      continue;
+    }
+    for (let w of SPACED_HEADING_WORDS)
+      if (lower.startsWith(w, i) && (!best[i + w.length] || best[i + w.length].length > best[i].length + 1)) best[i + w.length] = [...best[i], w];
+  }
+  let words = best[lower.length];
+  if (!words) return raw; // not a heading we know: leave it as it is
+  let upper = compact === compact.toUpperCase(),
+    out = words.map((w) => (w === "&" ? "&" : upper ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(" ");
+  return raw.slice(0, raw.length - raw.trimStart().length) + out + colon;
+}
+function unspaceHeadings(text) {
+  return String(text || "")
+    .split("\n")
+    .map(unspaceHeading)
+    .join("\n");
+}
+window.unspaceHeading = unspaceHeading;
+window.unspaceHeadings = unspaceHeadings;
 function resumeHeadingOf(t) {
-  let bare = String(t).trim().replace(/[:\s]+$/, "");
+  let bare = unspaceHeading(String(t)).trim().replace(/[:\s]+$/, "");
   return DOCX_HEADING_RE.test(bare) && bare.length < 45 ? bare : "";
 }
 // A job title line: "Title | Company<tab or wide gap>Location | Dates", or ending in a date range.

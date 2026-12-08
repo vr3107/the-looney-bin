@@ -11,12 +11,12 @@ const jobloomSectionPatterns = {
   education:
     /^(?:education|academic background|education and coursework|relevant coursework)(?:\s*[:\-–—].*)?$/i,
   certifications:
-    /^(?:(?:professional|licenses and)\s+)?(?:certifications?|licenses?|credentials?)(?:\s*[:\-–—].*)?$/i,
+    /^(?:(?:professional|licenses and)\s+)?(?:certifications?|licenses?|credentials?)(?:\s*(?:&|and)\s*(?:achievements?|awards?|licenses?|training))?(?:\s*[:\-–—].*)?$/i,
   additional:
     /^(?:awards?(?: and honors?)?|honors?|leadership|publications?|volunteer(?:ing)?(?: experience)?|community involvement|professional development|patents?|presentations?|memberships?|languages|interests|activities|accomplishments?)(?:\s*[:\-–—].*)?$/i,
 };
 function jobloomNormalizedHeading(line) {
-  return String(line || "")
+  return (typeof unspaceHeading === "function" ? unspaceHeading(line) : String(line || ""))
     .trim()
     .replace(/^[•●▪*-]\s*/, "")
     .replace(/\s+/g, " ")
@@ -336,16 +336,22 @@ function jobloomRefreshSuggestions() {
   renderTailoringSuggestions();
   return true;
 }
+// A suggestion's section counts as selected unless the person unticked that section's box.
+// (Sections with no box — e.g. when a resume's headings weren't recognized — are always included.)
+function jobloomSectionSelected(category) {
+  let selected = window.tailorSelectedSections;
+  if (!selected || selected.has(category)) return true;
+  return !document.querySelector(`[data-tailor-section="${CSS.escape(category)}"]`);
+}
 const jobloomOriginalRenderSuggestions = window.renderTailoringSuggestions;
 window.renderTailoringSuggestions = function () {
   jobloomOriginalRenderSuggestions();
   let list = window.tailorSuggestions || [],
-    cards = document.querySelectorAll("#suggestion-list .suggestion-card"),
-    selected = window.tailorSelectedSections;
+    cards = document.querySelectorAll("#suggestion-list .suggestion-card");
   cards.forEach((card, index) => {
     let category =
       list[index]?.category || jobloomCategoryFor(list[index]?.section);
-    card.hidden = !!selected && !selected.has(category);
+    card.hidden = !jobloomSectionSelected(category);
   });
   let root = document.getElementById("suggestion-list");
   if (root && !list.length)
@@ -354,17 +360,13 @@ window.renderTailoringSuggestions = function () {
 };
 const jobloomOriginalApplyAll = window.applyAllTailorSuggestions;
 window.applyAllTailorSuggestions = function () {
-  let list = window.tailorSuggestions || [],
-    selected = window.tailorSelectedSections;
+  let list = window.tailorSuggestions || [];
   [...list.keys()]
     .filter(
       (i) =>
         !list[i].accepted &&
         !list[i].skipped &&
-        (!selected ||
-          selected.has(
-            list[i].category || jobloomCategoryFor(list[i].section),
-          )),
+        jobloomSectionSelected(list[i].category || jobloomCategoryFor(list[i].section)),
     )
     .sort((a, b) => list[b].start - list[a].start)
     .forEach((i) => window.resolveTailorSuggestion(i, "apply"));

@@ -133,7 +133,8 @@ async function readPdfText(file) {
       content = await page.getTextContent();
     pages.push(pdfPageLayout(content.items).join("\n"));
   }
-  return pages.join("\n\n").replace(/\n{4,}/g, "\n\n\n");
+  let text = pages.join("\n\n").replace(/\n{4,}/g, "\n\n\n");
+  return typeof unspaceHeadings === "function" ? unspaceHeadings(text) : text;
 }
 window.readResumeFile = async function (file) {
   let name = String(file?.name || "").toLowerCase();

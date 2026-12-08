@@ -43,7 +43,7 @@ function tsTips(b) {
   let unconfirmed = p.skills.missing.filter((t) => !confirmed.has(t));
   if (unconfirmed.length) tips.push(`Required skills not in your resume: <b>${unconfirmed.slice(0, 6).map((t) => esc(skillLabel(t))).join(", ")}</b>. Select the ones you have under “Skills this job wants” (or <b>Add all</b>), then press <b>Update resume with selected skills</b>.`);
   if (p.title.pct < 1) tips.push(`Use the job title <b>${esc(coreJobTitle(p.title.title) || p.title.title)}</b> in your headline or summary.`);
-  if (p.keywords.pct !== null && p.keywords.pct < 0.8 && p.keywords.missing.length) tips.push(`Job keywords to work in where they’re true for you: ${p.keywords.missing.slice(0, 6).map((w) => `<b>${esc(w)}</b>`).join(", ")}.`);
+  if (p.keywords.pct !== null && p.keywords.pct < 0.8 && p.keywords.missing.length) tips.push(`Job keywords to work in where they’re true for you: ${p.keywords.missing.slice(0, 6).map((w) => `<b>${esc(p.keywords.labels?.[w] || w)}</b>`).join(", ")}.`);
   if (p.experience.need && p.experience.pct < 1) tips.push(`The job asks for ${p.experience.need}+ years; your resume shows about ${p.experience.have}. Make sure every role has its date range.`);
   if (p.education.pct < 1) tips.push("The job lists a degree requirement your resume doesn’t clearly show — check your Education section.");
   if (p.format.missing.length) tips.push(`ATS format: needs ${p.format.missing.map(esc).join(", ")}.`);
@@ -207,7 +207,7 @@ async function tsTailor() {
     (reviewMode
       ? `<span class="ts-final">${ready} suggestion${ready === 1 ? "" : "s"} ready — ATS score <b>${potential ?? "—"}%</b> if you apply all (now ${before}%) · ${potential >= target ? `✓ reaches the ${target}%+ target` : `below the ${target}% target`}</span> Review them below and press <b>Apply</b> on each one, or <b>Apply all</b>.`
       : `<span class="ts-final">Tailored resume ATS score: <b>${after ?? "—"}%</b> (was ${before}%) · ${after >= target ? `✓ reached the ${target}%+ target` : `below the ${target}% target`}</span> ` +
-        (applied ? `Applied ${applied} change${applied === 1 ? "" : "s"}${rounds > 1 ? ` over ${rounds} tailoring rounds` : ""}. Undo any of them below, or <b>Undo all</b>.` : "No changes were needed or possible from your resume as written.")) +
+        (applied ? `Applied ${applied} change${applied === 1 ? "" : "s"}${rounds > 1 ? ` over ${rounds} tailoring rounds` : ""}. Undo any of them below, or <b>Undo all</b>.` : ready > 0 ? `${ready} change${ready === 1 ? " is" : "s are"} ready below. Press <b>Apply all</b> or apply them one by one.` : "No changes were needed or possible from your resume as written.")) +
     ((reviewMode ? potential : after) < target ? " The rest of the gap needs skills or experience your resume doesn’t show yet — see below." : "") +
     (flagged ? ` ${flagged} flagged change${flagged === 1 ? " needs" : "s need"} your review below.` : "") +
     (lowering ? ` ${lowering} change${lowering === 1 ? " was" : "s were"} left out because ${lowering === 1 ? "it" : "they"} would lower the score.` : "") +
@@ -243,6 +243,11 @@ function tsOpen(jobId) {
     };
   // A PDF is read as visual lines: join wrapped lines back into whole bullets and paragraphs,
   // so the AI rewrites complete bullets and nothing is duplicated or left as a fragment.
+  // Resumes saved before letter-spaced headings were fixed on upload.
+  if (typeof unspaceHeadings === "function") {
+    st.original = unspaceHeadings(st.original);
+    window.tailorOriginalText = st.original;
+  }
   if (st.format === "pdf" && typeof joinWrappedLines === "function") {
     st.original = joinWrappedLines(st.original);
     window.tailorOriginalText = st.original;

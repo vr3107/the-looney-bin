@@ -15,9 +15,12 @@ const ATS_SKILLS = (
   "salesforce|sap|servicenow|hubspot|figma|ux research|seo|google analytics"
 ).split("|");
 const ATS_STOP = new Set(
-  "about above across after again also among and any are around based been before being both but can could daily day does doing each either etc every few from further have having help here highly ideal into its join just like make more most must need needs new not now our out over own per plus preferred qualifications related required requirements responsibilities role roles same should some strong such team teams than that their them then there these they this those through using very well what when where which while who will with within without work working would year years you your able ability across all including include includes experience experienced knowledge skills skill understanding familiarity proficiency proficient candidate company position opportunity apply applicants benefits salary equal employer status disability veteran gender race religion national origin".split(" "),
+  "candidate candidates looking seeking responsible opportunity position positions duties hybrid onsite local about above across after again also among and any are around based been before being both but can could daily day does doing each either etc every few from further have having help here highly ideal into its join just like make more most must need needs new not now our out over own per plus preferred qualifications related required requirements responsibilities role roles same should some strong such team teams than that their them then there these they this those through using very well what when where which while who will with within without work working would year years you your able ability across all including include includes experience experienced knowledge skills skill understanding familiarity proficiency proficient candidate company position opportunity apply applicants benefits salary equal employer status disability veteran gender race religion national origin".split(" "),
 );
 const atsJobCache = new WeakMap();
+// The stop words as stems too, since description words are stemmed ("candidates" → "candidat").
+let atsStopStemSet = null;
+const atsStopStems = () => (atsStopStemSet ||= new Set([...ATS_STOP].map((w) => atsStem(w))));
 // Verb/noun forms count as the same keyword: built/build, deployed/deploying/deploy.
 const ATS_IRREGULAR = { built: "build", led: "lead", wrote: "write", ran: "run", made: "make", grew: "grow", drove: "drive", taught: "teach", won: "win", began: "begin", brought: "bring", designed: "design" };
 function atsStem(w) {
@@ -158,7 +161,7 @@ function atsJobProfile(job) {
   let skillTokens = new Set(skills.flatMap((s) => s.key.split(" "))),
     counts = new Map();
   for (let w of descTokens) {
-    if (w.length < 4 || ATS_STOP.has(w) || ATS_STOP.has(w + "s") || SEARCH_MODIFIERS.has(w) || skillTokens.has(w) || /^\d/.test(w)) continue;
+    if (w.length < 4 || ATS_STOP.has(w) || ATS_STOP.has(w + "s") || atsStopStems().has(w) || SEARCH_MODIFIERS.has(w) || skillTokens.has(w) || /^\d/.test(w)) continue;
     counts.set(w, (counts.get(w) || 0) + 1);
   }
   let titleCore = coreTokens(searchTokens(atsCleanTitle(job.title).replace(/\([^)]*\)/g, " "))).filter((w) => !SEARCH_MODIFIERS.has(w) && !/^\d/.test(w)).map(atsStem);
@@ -170,7 +173,13 @@ function atsJobProfile(job) {
     .map(([w]) => w);
   let years = typeof jobYears === "function" ? jobYears(job) : null,
     degree = /\b(degree|bachelor|master|ph\.?d|b\.?s\.|m\.?s\.)\b/i.test(desc) ? Math.max(1, atsDegreeLevel(desc.match(/[^.]*\b(degree|bachelor|master|ph\.?d)[^.]*/i)?.[0] || "")) : 0;
-  let profile = { skills, keywords, titleCore, title: job.title || "", years, degree };
+  // Keywords are compared as word stems ("apach", "candidat"); show them as the job writes them.
+  let labels = {};
+  for (let w of String(desc + " " + (job.title || "")).toLowerCase().match(/[a-z][a-z0-9+#.-]*[a-z0-9+#]/g) || []) {
+    let k = atsStem(w);
+    if (keywords.includes(k) && (!labels[k] || w.length < labels[k].length)) labels[k] = w;
+  }
+  let profile = { skills, keywords, keywordLabels: labels, titleCore, title: job.title || "", years, degree };
   atsJobCache.set(job, profile);
   return profile;
 }
@@ -233,7 +242,7 @@ function atsBreakdown(job, resumeText) {
     fmt = atsFormat(text),
     parts = {
       skills: { pct: skillPct, matched: skillHit.map((s) => s.term), missing: p.skills.filter((s) => !skillHit.includes(s)).sort((a, b) => b.weight - a.weight).map((s) => s.term) },
-      keywords: { pct: kwPct, matched: kwHit, missing: p.keywords.filter((w) => !kwHit.includes(w)) },
+      keywords: { pct: kwPct, matched: kwHit, missing: p.keywords.filter((w) => !kwHit.includes(w)), labels: p.keywordLabels || {} },
       title: { pct: titlePct, title: p.title, core: p.titleCore },
       experience: { pct: expPct, need: p.years, have },
       education: { pct: eduPct, need: p.degree, have: eduHave },

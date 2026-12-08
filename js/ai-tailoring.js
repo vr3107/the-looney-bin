@@ -384,7 +384,7 @@ function atsGapDirection(job, draft, confirmed) {
     out = [`The ATS score is ${b.score}%; raise it.`],
     title = coreJobTitle(job.title);
   if (p.title.pct < 1 && title) out.push(`Use the exact title "${title}" in the first summary sentence.`);
-  if (p.keywords.missing.length) out.push(`Work in these job keywords wherever the existing experience genuinely matches: ${p.keywords.missing.slice(0, 12).join(", ")}.`);
+  if (p.keywords.missing.length) out.push(`Work in these job keywords wherever the existing experience genuinely matches: ${p.keywords.missing.slice(0, 12).map((w) => p.keywords.labels?.[w] || w).join(", ")}.`);
   let conf = p.skills.missing.filter((t) => confirmed.includes(t));
   if (conf.length) out.push(`Make sure these confirmed skills appear in the summary or bullets: ${conf.join(", ")}.`);
   if (p.skills.matched.length) out.push(`Use the job's exact wording for skills the resume already shows: ${p.skills.matched.slice(0, 12).join(", ")}.`);
