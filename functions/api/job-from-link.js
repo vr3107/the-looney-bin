@@ -269,6 +269,35 @@ async function careerPage(u) {
   return result({ title, company: meta(html, "og:site_name"), description: meta(html, "og:description") || meta(html, "description"), source: new URL(finalUrl).hostname.replace(/^www\./, ""), url: u.href, partial: true, note: "This page doesn’t publish structured job details, so only its title and summary were read. Paste the full description for a better match." });
 }
 
+// Is a posting still open? Used by job alerts before a job is sent. Asks the hiring system
+// itself (no page fallback, which could mistake a "job closed" page for an open job).
+// Returns { open: true, posted }, { open: false } when the system says it's gone, or
+// { open: null } when it couldn't tell (the alert is then sent as before).
+const GONE = /HTTP 404|HTTP 410|no longer listed|didn’t return this posting|wasn’t found/i;
+export async function postingStatus(href) {
+  let u;
+  try {
+    u = new URL(String(href).trim());
+  } catch {
+    return { open: null };
+  }
+  if (!isPublicUrl(u) || linkOnly(u)) return { open: null };
+  for (const reader of [greenhouse, lever, ashby, workday, smartRecruiters, workable, recruitee, dice]) {
+    try {
+      const r = await reader(u);
+      if (r) return { open: true, posted: r.posted || "" };
+    } catch (e) {
+      return { open: GONE.test(String(e?.message || e)) ? false : null };
+    }
+  }
+  try {
+    const { r } = await fetchChecked(u, "text/html,application/xhtml+xml");
+    return { open: r.status === 404 || r.status === 410 ? false : r.ok ? true : null };
+  } catch {
+    return { open: null };
+  }
+}
+
 export async function readJobLink(href) {
   let u;
   try {

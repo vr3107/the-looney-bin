@@ -25,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import webpush from "web-push";
 import nodemailer from "nodemailer";
+import { postingStatus } from "../functions/api/job-from-link.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = (process.env.SITE_URL || "https://the-looney-bin.pages.dev").replace(/\/$/, "");
@@ -47,6 +48,12 @@ function localParts(tz, date = new Date()) {
     p = f("America/New_York");
   }
   return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+// Posting status per URL for this check (two alerts can match the same job).
+const openCache = new Map();
+function openCheck(url) {
+  if (!openCache.has(url)) openCache.set(url, postingStatus(url).catch(() => ({ open: null })));
+  return openCache.get(url);
 }
 function localHour(tz) {
   try {
@@ -407,6 +414,18 @@ async function main() {
       candidates.push({ key, score: b.score, matched: b.matched || [], title: j.title, company: j.company || "", location: j.location || "", salary: j.salary || "", url: j.url, snippet: desc.slice(0, 220) });
     }
     candidates.sort((x, y) => y.score - x.score);
+    // Last check before sending: is each job still open at its source, and was it really posted
+    // recently (some boards show an old job as new when it's reposted)? Closed or old jobs are
+    // dropped and stay marked as seen. If the source can't be reached, the job is kept.
+    const checked = [];
+    for (const j of candidates.slice(0, MAX_PER_ALERT)) {
+      const st = await openCheck(j.url);
+      const posted = Date.parse(st.posted || "");
+      if (st.open === false) log(`skipped a closed posting`);
+      else if (Number.isFinite(posted) && (Date.now() - posted) / 3600000 > FRESH_HOURS) log(`skipped an older posting (posted ${Math.round((Date.now() - posted) / 86400000)} days ago)`);
+      else checked.push(j);
+    }
+    candidates.splice(0, Math.min(candidates.length, MAX_PER_ALERT), ...checked);
     // More matches than one check sends: the rest go out in the next check.
     for (const j of candidates.slice(MAX_PER_ALERT)) delete seen[j.key];
     if (candidates.length) results.push({ a, jobs: candidates.slice(0, MAX_PER_ALERT) });
@@ -435,6 +454,16 @@ async function main() {
       continue;
     }
     // Morning (or any daytime check with held jobs): add the held jobs to what goes out now.
+    // Held jobs may have closed overnight: check them again before the morning email.
+    for (const g of groupsIn)
+      if (g.a.held?.length) {
+        const open = [];
+        for (const j of g.a.held) if ((await openCheck(j.url)).open !== false) open.push(j);
+        const closed = g.a.held.filter((j) => !open.includes(j));
+        // Closed overnight: no longer waiting (stored as not sent).
+        if (closed.length) report.push({ id: g.a.id, jobs: closed.map((j) => ({ ...j, notified: 0 })) });
+        g.a.held = open;
+      }
     const heldCount = groupsIn.reduce((n, g) => n + (g.a.held?.length || 0), 0),
       groups = groupsIn
         .map((g) => {
