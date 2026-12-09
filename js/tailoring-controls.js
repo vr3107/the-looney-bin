@@ -1,19 +1,19 @@
 // Extend the tailoring review to the full resume while preserving the user's original wording and facts.
 const jobloomSectionPatterns = {
   summary:
-    /^(?:(?:professional|career|executive|personal)\s+)?(?:summary|profile|objective|about(?:\s+me)?)(?:\s*[:\-–—].*)?$/i,
+    /^(?:(?:professional|career|executive|personal)\s+)?(?:summary|profile|objective|about(?:\s+me)?|overview|statement)(?:\s*[:\-–—].*)?$|^(?:summary of qualifications|qualifications summary|professional overview|executive profile|career highlights)(?:\s*[:\-–—].*)?$/i,
   skills:
-    /^(?:(?:technical|core|relevant)\s+)?(?:skills|competencies|technologies|tools)(?:\s*[:\-–—].*)?$/i,
+    /^(?:(?:technical|core|relevant|key|professional|computer|software|it|programming|additional)\s+)?(?:skills|skill set|skillset|competencies|competences|technologies|tools|proficiencies|expertise|qualifications|tech stack|toolkit)(?:\s+summary)?(?:\s*[:\-–—].*)?$|^areas? of expertise(?:\s*[:\-–—].*)?$/i,
   experience:
-    /^(?:(?:professional|work|career|employment)\s+)?(?:experience|history)(?:\s*[:\-–—].*)?$/i,
+    /^(?:(?:professional|work|career|employment|relevant|related|industry|technical|research|teaching|military|internship)\s+)?(?:experience|history)(?:\s*[:\-–—].*)?$|^(?:employment|internships?|positions held|(?:professional|career|work) background)(?:\s*[:\-–—].*)?$/i,
   projects:
-    /^(?:(?:selected|academic|personal|key)\s+)?projects?(?:\s*[:\-–—].*)?$/i,
+    /^(?:(?:selected|academic|personal|key|technical|notable|relevant|side|research|featured)\s+)?projects?(?:\s*[:\-–—].*)?$/i,
   education:
-    /^(?:education|academic background|education and coursework|relevant coursework)(?:\s*[:\-–—].*)?$/i,
+    /^(?:education(?:al)?(?:\s+(?:background|history|details))?|academic background|academic qualifications|academics|education and coursework|relevant coursework|coursework)(?:\s*[:\-–—].*)?$/i,
   certifications:
-    /^(?:(?:professional|licenses and)\s+)?(?:certifications?|licenses?|credentials?)(?:\s*(?:&|and)\s*(?:achievements?|awards?|licenses?|training))?(?:\s*[:\-–—].*)?$/i,
+    /^(?:(?:professional|licenses and)\s+)?(?:certifications?|certificates?|licenses?|credentials?|trainings?)(?:\s*(?:&|and)\s*(?:achievements?|awards?|licenses?|training))?(?:\s*[:\-–—].*)?$/i,
   additional:
-    /^(?:awards?(?: and honors?)?|honors?|leadership|publications?|volunteer(?:ing)?(?: experience)?|community involvement|professional development|patents?|presentations?|memberships?|languages|interests|activities|accomplishments?)(?:\s*[:\-–—].*)?$/i,
+    /^(?:awards?(?: and honors?)?|honors?|leadership|publications?|volunteer(?:ing)?(?: experience)?|community involvement|professional development|patents?|presentations?|memberships?|affiliations?|languages|interests|hobbies|activities|accomplishments?|achievements?|references)(?:\s*[:\-–—].*)?$/i,
 };
 function jobloomNormalizedHeading(line) {
   return (typeof unspaceHeading === "function" ? unspaceHeading(line) : String(line || ""))
@@ -28,6 +28,12 @@ function jobloomSectionKey(line) {
   if (value.length > 72 || /[.!?]$/.test(value)) return "";
   for (let key of Object.keys(jobloomSectionPatterns))
     if (jobloomSectionPatterns[key].test(value)) return key;
+  // Combined headings ("Skills & Tools", "Education and Training", "Work Experience / Internships"):
+  // named by their first part, only when written as a heading (Title Case or CAPITALS, a few words).
+  let m = value.match(/^(.+?)\s*(?:&|\band\b|\/|\+|,|\|)\s*([A-Za-z][A-Za-z ]*)$/);
+  if (m && value.length <= 48 && m[2].trim().split(/\s+/).length <= 3 && value.split(/\s+/).every((w) => /^[A-Z0-9&/+|,]/.test(w) || /^(and|of|the|for|in|&)$/.test(w)))
+    for (let key of Object.keys(jobloomSectionPatterns))
+      if (jobloomSectionPatterns[key].test(m[1].trim())) return key;
   return "";
 }
 window.jobloomSections = function (lines, key) {

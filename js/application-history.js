@@ -25,9 +25,7 @@ function snapshotResume(r) {
         id: r.id,
         name: resumeDisplayName(r),
         fileName:
-          r.originalType === "docx" || r.originalType === "pdf"
-            ? r.originalFileName || "Resume." + r.originalType
-            : "Resume record",
+          r.originalFileName || (r.originalType === "docx" || r.originalType === "pdf" ? "Resume." + r.originalType : "Resume record"),
         fileType: r.originalType === "pdf" ? "pdf" : "docx",
         text: r.text || "",
         createdAt: r.createdAt || null,

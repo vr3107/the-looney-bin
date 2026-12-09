@@ -14,7 +14,7 @@
     actions.insertAdjacentHTML(
       "afterend",
       `<div class="resume-actions" data-job-resume-tools style="margin-top:8px">
-<label class="btn btn-sm" style="cursor:pointer" title="Add a .docx or .pdf resume and use it for this job">⤒ Upload resume<input type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden data-job-resume-upload></label>
+<label class="btn btn-sm" style="cursor:pointer" title="Add a resume (Word, PDF, OpenDocument, Rich Text, text or image) and use it for this job">⤒ Upload resume<input type="file" accept="${window.RESUME_FILE_ACCEPT || ".docx,.pdf"}" hidden data-job-resume-upload></label>
 <span class="help" style="margin:0 2px 0 6px">Download selected:</span>${dl("docx", ".docx")}${dl("pdf", ".pdf")}${dl("txt", ".txt")}
 </div>`,
     );

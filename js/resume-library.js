@@ -179,7 +179,7 @@ window.importResumeFiles = async function (files) {
     failures = [];
   for (let file of files) {
     try {
-      if (!/\.(docx|pdf)$/i.test(file.name)) throw new Error("only .docx and .pdf files can be read");
+      if (!window.RESUME_FILE_RE.test(file.name)) throw new Error("this file type can’t be read; use Word, PDF, OpenDocument, Rich Text, text or an image");
       if (file.size > 10 * 1024 * 1024) throw new Error("the file is larger than 10 MB");
       let { text, type } = await window.readResumeFile(file);
       let r = { id: resumeId(), name: file.name, text: window.trimResumeText(text), targetRoles: data.profile.role || "", createdAt: Date.now(), originalType: type, originalFileName: file.name };

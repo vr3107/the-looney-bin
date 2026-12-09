@@ -3276,3 +3276,14 @@ svg.where-ico {
 @media (max-width: 860px) { .cal-wrap { grid-template-columns: 1fr; } }
 .alert-tz { margin-top: 12px; }
 .alert-tz select { width: 100%; }
+
+/* Resume reading check shown after an upload */
+.rc-box { max-width: 560px; max-height: 85vh; overflow: auto; }
+.rc-file { border-top: 1px solid var(--line, #e5e5e5); padding: 10px 0 4px; }
+.rc-file h4 { margin: 0 0 6px; font-size: 15px; word-break: break-word; }
+.rc-line { margin: 4px 0; font-size: 13.5px; }
+.rc-line .tag { margin: 2px 2px 2px 0; }
+.rc-note, .rc-warn, .rc-ok { margin: 6px 0; padding: 7px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; }
+.rc-note { background: rgba(80, 120, 220, 0.09); }
+.rc-warn { background: rgba(230, 150, 30, 0.14); }
+.rc-ok { background: rgba(40, 170, 90, 0.12); }

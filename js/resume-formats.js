@@ -54,17 +54,21 @@ function pdfPageLayout(items) {
   return pdfPageLines(items).map((l) => l.text);
 }
 // Lines with geometry: text plus position, size, and the text pieces that form it.
+// Two-column layouts (a sidebar beside the main column) are read one column at a time:
+// lines that span the page (name, contact line) stay in place, and between them the
+// left column is read top to bottom, then the right column.
 function pdfPageLines(items) {
   let parts = items
     .filter((it) => typeof it.str === "string" && it.str.length)
     .map((it) => ({
-      str: it.str,
+      str: cleanResumeGlyphs(it.str),
       x: it.transform[4],
       y: it.transform[5],
       w: it.width || 0,
       h: Math.abs(it.transform[3]) || it.height || 10,
       fontName: it.fontName,
-    }));
+    }))
+    .filter((p) => p.str.length);
   if (!parts.length) return [];
   let widths = parts.filter((p) => p.str.trim() && p.w > 0),
     charW = widths.length
@@ -72,19 +76,64 @@ function pdfPageLines(items) {
       : 5;
   if (!(charW > 0)) charW = 5;
   parts.sort((a, b) => b.y - a.y || a.x - b.x);
-  let lines = [];
+  let rows = [];
   for (let p of parts) {
-    let line = lines.find((l) => Math.abs(l.y - p.y) <= Math.max(2, p.h * 0.45));
-    if (line) line.parts.push(p);
-    else lines.push({ y: p.y, h: p.h, parts: [p] });
+    let row = rows.find((l) => Math.abs(l.y - p.y) <= Math.max(2, p.h * 0.45));
+    if (row) row.parts.push(p);
+    else rows.push({ y: p.y, h: p.h, parts: [p] });
   }
-  lines.sort((a, b) => b.y - a.y);
+  rows.sort((a, b) => b.y - a.y);
   let left = Math.min(...parts.filter((p) => p.str.trim()).map((p) => p.x)),
-    heights = lines.map((l) => l.h).sort((a, b) => a - b),
+    heights = rows.map((l) => l.h).sort((a, b) => a - b),
     lineH = heights[Math.floor(heights.length / 2)] * 1.2 || 12,
-    out = [],
+    gutter = pdfFindGutter(rows),
+    seq = [];
+  if (gutter !== null) pdfPageLines.columnPages = (pdfPageLines.columnPages || 0) + 1;
+  if (gutter === null) seq = rows.map((r) => ({ ...r, left }));
+  else {
+    let L = [],
+      R = [],
+      crosses = (p) => p.str.trim() && p.x < gutter - 1 && p.x + p.w > gutter + 1,
+      flush = () => {
+        seq.push(...L);
+        if (L.length && R.length) seq.push({ brk: true });
+        seq.push(...R);
+        L = [];
+        R = [];
+      };
+    // Lines above the point where both columns have started (a name or title over one
+    // column) belong to the page header, not to that column.
+    let sideOf = (r) => {
+        let ink = r.parts.filter((p) => p.str.trim());
+        return ink.some(crosses) ? "both" : ink.every((p) => p.x + p.w / 2 < gutter) ? "L" : ink.every((p) => p.x + p.w / 2 >= gutter) ? "R" : "split";
+      },
+      firstL = rows.find((r) => sideOf(r) === "L" || sideOf(r) === "split"),
+      firstR = rows.find((r) => sideOf(r) === "R" || sideOf(r) === "split"),
+      bothFrom = Math.min(firstL?.y ?? -Infinity, firstR?.y ?? -Infinity) + 1;
+    for (let r of rows) {
+      if (r.parts.some(crosses) || r.y > bothFrom) {
+        flush();
+        seq.push({ ...r, left });
+        continue;
+      }
+      let lp = r.parts.filter((p) => p.str.trim() && p.x + p.w / 2 < gutter),
+        rp = r.parts.filter((p) => p.str.trim() && p.x + p.w / 2 >= gutter);
+      if (lp.length) L.push({ y: r.y, h: r.h, parts: lp, left, maxX: gutter });
+      if (rp.length) R.push({ y: r.y, h: r.h, parts: rp, left: Math.min(...rp.map((p) => p.x)) });
+    }
+    flush();
+    // Indent each column from its own left edge.
+    let rLeft = Math.min(...seq.filter((s) => s.parts && !s.maxX && s.left > left).map((s) => s.left), Infinity);
+    for (let s of seq) if (s.parts && !s.maxX && s.left > left && isFinite(rLeft)) s.left = rLeft;
+  }
+  let out = [],
     prevY = null;
-  for (let line of lines) {
+  for (let line of seq) {
+    if (line.brk) {
+      out.push({ text: "", blank: true });
+      prevY = null;
+      continue;
+    }
     if (prevY !== null) {
       let gaps = Math.round((prevY - line.y) / lineH) - 1;
       for (let i = 0; i < Math.min(Math.max(gaps, 0), 2); i++) out.push({ text: "", blank: true });
@@ -92,7 +141,7 @@ function pdfPageLines(items) {
     prevY = line.y;
     line.parts.sort((a, b) => a.x - b.x);
     let text = "",
-      cursor = left;
+      cursor = line.left;
     for (let p of line.parts) {
       // pdf.js reports a wide gap as one whitespace item whose width spans the gap.
       if (!p.str.trim()) {
@@ -112,19 +161,79 @@ function pdfPageLines(items) {
       cursor = p.x + (p.w || p.str.length * charW);
     }
     let ink = line.parts.filter((p) => p.str.trim());
+    if (!ink.length) continue;
     out.push({
       text: text.replace(/\s+$/, ""),
       y: line.y,
       h: line.h,
       parts: ink,
-      x0: ink.length ? Math.min(...ink.map((p) => p.x)) : left,
-      x1: ink.length ? Math.max(...ink.map((p) => p.x + p.w)) : left,
+      x0: Math.min(...ink.map((p) => p.x)),
+      x1: Math.max(...ink.map((p) => p.x + p.w)),
+      maxX: line.maxX,
       charW,
     });
   }
   return out;
 }
+// The x position of the gap between two side-by-side columns, or null for a one-column page.
+// A real column split: each side holds a good share of the text on several lines, few lines
+// cross the gap, each side's lines start at a shared left edge, and the two sides are not
+// simply paired row by row (a date or label column beside the text reads better row by row).
+function pdfFindGutter(rows) {
+  let ink = rows.flatMap((r) => r.parts.filter((p) => p.str.trim() && p.w > 0));
+  if (ink.length < 12) return null;
+  let minX = Math.min(...ink.map((p) => p.x)),
+    maxX = Math.max(...ink.map((p) => p.x + p.w)),
+    W = maxX - minX,
+    total = ink.reduce((a, p) => a + p.str.trim().length, 0);
+  if (W < 250 || total < 300) return null;
+  let starts = (list) => {
+      let xs = list.map((r) => Math.round(Math.min(...r.map((p) => p.x))));
+      if (!xs.length) return 0;
+      let best = 0;
+      for (let x of xs) best = Math.max(best, xs.filter((y) => Math.abs(y - x) <= 3).length);
+      return best / xs.length;
+    },
+    best = null;
+  for (let f = 0.2; f <= 0.8; f += 0.01) {
+    let g = minX + W * f,
+      crossRows = 0,
+      lRows = [],
+      rRows = [],
+      lChars = 0,
+      rChars = 0,
+      paired = 0;
+    for (let r of rows) {
+      let ps = r.parts.filter((p) => p.str.trim() && p.w > 0);
+      if (!ps.length) continue;
+      if (ps.some((p) => p.x < g - 1 && p.x + p.w > g + 1)) {
+        crossRows++;
+        continue;
+      }
+      let lp = ps.filter((p) => p.x + p.w / 2 < g),
+        rp = ps.filter((p) => p.x + p.w / 2 >= g);
+      if (lp.length) lRows.push(lp), (lChars += lp.reduce((a, p) => a + p.str.trim().length, 0));
+      if (rp.length) rRows.push(rp), (rChars += rp.reduce((a, p) => a + p.str.trim().length, 0));
+      if (lp.length && rp.length) paired++;
+    }
+    let lines = lRows.length + rRows.length + crossRows;
+    if (crossRows > Math.max(3, lines * 0.12)) continue;
+    if (lRows.length < 6 || rRows.length < 6 || lChars < total * 0.1 || rChars < total * 0.1) continue;
+    let pairing = paired / Math.min(lRows.length, rRows.length),
+      fewer = Math.min(lRows.length, rRows.length) / Math.max(lRows.length, rRows.length);
+    if (pairing > 0.8 && fewer < 0.5) continue;
+    if (starts(lRows) < 0.5 || starts(rRows) < 0.5) continue;
+    // Prefer the position in the middle of the widest empty band.
+    let gapL = Math.max(...lRows.map((r) => Math.max(...r.map((p) => p.x + p.w)))),
+      gapR = Math.min(...rRows.map((r) => Math.min(...r.map((p) => p.x)))),
+      width = gapR - gapL;
+    if (width < 6) continue;
+    if (!best || width > best.width || crossRows < best.crossRows) best = { g: (gapL + gapR) / 2, width, crossRows };
+  }
+  return best ? best.g : null;
+}
 async function readPdfText(file) {
+  pdfPageLines.columnPages = 0;
   let pdfjs = await loadPdfJs(),
     pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise,
     pages = [];
@@ -134,6 +243,7 @@ async function readPdfText(file) {
     pages.push(pdfPageLayout(content.items).join("\n"));
   }
   let text = pages.join("\n\n").replace(/\n{4,}/g, "\n\n\n");
+  window.lastPdfColumns = pdfPageLines.columnPages;
   return typeof unspaceHeadings === "function" ? unspaceHeadings(text) : text;
 }
 window.readResumeFile = async function (file) {
@@ -503,11 +613,12 @@ function wordTextNodes(p) {
   let out = [];
   (function walk(n) {
     for (let c of n.childNodes || []) {
-      if (c.nodeType !== 1) continue;
+      if (c.nodeType !== 1 || wordSkipNode(c)) continue;
       if (c.namespaceURI === WNS && c.localName === "t") out.push({ node: c, kind: "t", text: c.textContent || "" });
-      else if (c.namespaceURI === WNS && c.localName === "tab" && c.parentNode?.localName === "r") out.push({ node: c, kind: "x", text: "\t" });
+      else if (c.namespaceURI === WNS && (c.localName === "tab" || c.localName === "ptab") && c.parentNode?.localName === "r") out.push({ node: c, kind: "x", text: "\t" });
       else if (c.namespaceURI === WNS && (c.localName === "br" || c.localName === "cr")) out.push({ node: c, kind: "x", text: "\n" });
-      else if (!(c.namespaceURI === WNS && (c.localName === "rPr" || c.localName === "pPr"))) walk(c);
+      else if (c.namespaceURI === WNS && c.localName === "noBreakHyphen") out.push({ node: c, kind: "x", text: "-" });
+      else walk(c);
     }
   })(p);
   return out;
@@ -615,19 +726,27 @@ function stripWordIds(p) {
 async function exportDocxPreserving(blob, editedText) {
   let JSZip = await loadJSZip(),
     zip = await JSZip.loadAsync(blob),
-    file = zip.file("word/document.xml");
-  if (!file) throw new Error("The DOCX document body could not be found.");
-  let doc = new DOMParser().parseFromString(await file.async("text"), "application/xml");
-  if (doc.getElementsByTagName("parsererror").length) throw new Error("The DOCX XML could not be read.");
-  let body = doc.getElementsByTagNameNS(WNS, "body")[0],
-    paras = Array.from(body.getElementsByTagNameNS(WNS, "p")),
+    { main, doc, paras, extraTop, strict } = await wordDocumentParts(zip),
     parts = paras.map((p) => wordTextNodes(p).map((s) => s.text).join("").split("\n")),
     orig = [];
+  // Header/footer lines shown at the top when reading: matched here so they aren't added to the body.
+  extraTop.forEach((text) => orig.push({ text, pi: -2, k: 0 }));
+  if (extraTop.length) orig.push({ text: "", pi: -2, k: 0 });
   parts.forEach((list, pi) => list.forEach((text, k) => orig.push({ text: rtrimLine(text), pi, k })));
-  // Compare on trimmed text: resumes imported before a fix may carry a stray leading tab.
-  let editedRaw = String(editedText || "").replace(/\r/g, "").split("\n").map(rtrimLine),
-    ops = alignResumeLines(orig.map((o) => o.text.trim()), editedRaw.map((l) => l.trim())),
+  // Compare the same way the resume was read (icons dropped, spaced-out headings joined);
+  // trimmed, since resumes imported before a fix may carry a stray leading tab.
+  let key = (s) => {
+      let t = cleanResumeGlyphs(s);
+      return (typeof unspaceHeading === "function" ? unspaceHeading(t) : t).trim();
+    },
+    editedRaw = String(editedText || "").replace(/\r/g, "").split("\n").map(rtrimLine),
+    ops = alignResumeLines(orig.map((o) => key(o.text)), editedRaw.map(key)),
     lead = (s) => (s.match(/^\s*/) || [""])[0],
+    // Keep an icon-font bullet (e.g. Symbol "\uF0B7") where the edit still starts with "•".
+    withGlyphs = (origText, line) => {
+      let m = origText.trimStart().match(/^[\uE000-\uF8FF]\s*/);
+      return m && /^•\s*/.test(line) ? m[0] + line.replace(/^•\s*/, "") : line;
+    },
     edited = editedRaw,
     next = parts.map((list) => list.slice()),
     inserts = new Map(),
@@ -635,8 +754,9 @@ async function exportDocxPreserving(blob, editedText) {
     changed = 0;
   for (let op of ops) {
     if (op.type === "equal") lastA = op.a;
+    else if (orig[op.a]?.pi < 0 && op.type !== "insert") lastA = op.a;
     else if (op.type === "replace") {
-      next[orig[op.a].pi][orig[op.a].k] = lead(orig[op.a].text) + edited[op.b].trim();
+      next[orig[op.a].pi][orig[op.a].k] = lead(orig[op.a].text) + withGlyphs(orig[op.a].text, edited[op.b].trim());
       lastA = op.a;
       changed++;
     } else if (op.type === "delete") {
@@ -648,7 +768,7 @@ async function exportDocxPreserving(blob, editedText) {
       lastA = op.a;
     } else {
       let anchor = op.after ?? lastA,
-        pi = anchor >= 0 ? orig[anchor].pi : -1;
+        pi = anchor >= 0 ? Math.max(orig[anchor].pi, -1) : -1;
       if (!inserts.has(pi)) inserts.set(pi, []);
       inserts.get(pi).push(edited[op.b].trim());
       changed++;
@@ -690,7 +810,9 @@ async function exportDocxPreserving(blob, editedText) {
     let text = kept.join("\n");
     if (rtrimLine(text) !== rtrimLine(oldText)) spliceWordParagraph(p, text);
   });
-  zip.file("word/document.xml", new XMLSerializer().serializeToString(doc));
+  let out = new XMLSerializer().serializeToString(doc);
+  if (strict) out = out.split(WNS).join("http://purl.oclc.org/ooxml/wordprocessingml/main");
+  zip.file(main, out);
   return {
     changed,
     blob: await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
@@ -801,6 +923,7 @@ async function exportPdfPreserving(blob, editedText) {
     if (op.type === "delete") continue;
     let font = await getFont(standardFontKey(line.font)),
       text = edited[op.b].trim(),
+      edge = line.maxX ? line.maxX - 4 : rightEdge[line.page],
       origCols = pdfColumns(line),
       newCols = text.split(/\s{3,}|\t+/).filter(Boolean),
       draw = (str, x, maxW, align) => {
@@ -817,10 +940,10 @@ async function exportPdfPreserving(blob, editedText) {
       newCols.forEach((col, i) => {
         let oc = origCols[i],
           right = i === origCols.length - 1 && rightEdge[line.page] - oc.x1 < 4;
-        let maxW = i < origCols.length - 1 ? origCols[i + 1].x - oc.x - 6 : rightEdge[line.page] - oc.x + 2;
+        let maxW = i < origCols.length - 1 ? origCols[i + 1].x - oc.x - 6 : edge - oc.x + 2;
         draw(col, right ? oc.x1 : oc.x, maxW, right ? "right" : "left");
       });
-    } else draw(text.replace(/\s{2,}/g, " "), line.x0, rightEdge[line.page] - line.x0 + 2, "left");
+    } else draw(text.replace(/\s{2,}/g, " "), line.x0, edge - line.x0 + 2, "left");
   }
   return { changed, skipped, blob: new Blob([await pdf.save()], { type: "application/pdf" }) };
 }
@@ -881,7 +1004,7 @@ window.downloadTailoredDocx = async function (baseId) {
     let base = data.resumes.find((x) => x.id === baseId),
       text = tailoredDraftText(),
       original = await findOriginalDocx(base);
-    if (!original && base?.originalType !== "pdf") {
+    if (!original && (!base?.originalType || base.originalType === "docx")) {
       original = await askForOriginalDocx(base);
       if (original === false) return;
     }
@@ -893,7 +1016,7 @@ window.downloadTailoredDocx = async function (baseId) {
     }
     let JSZip = await loadJSZip();
     saveBlob(await makeTextDocx(JSZip, text), tailoredFileName(baseId, "docx"));
-    toast(base?.originalType === "pdf" ? "DOCX built from your PDF’s text with its spacing. For the original look, download the tailored PDF." : "Tailored DOCX downloaded.");
+    toast(base?.originalType && base.originalType !== "docx" ? "DOCX built from your PDF’s text with its spacing. For the original look, download the tailored PDF." : "Tailored DOCX downloaded.");
   } catch (e) {
     toast(e.message || "DOCX export failed. Review the resume and try again.");
   }

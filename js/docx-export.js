@@ -12,38 +12,118 @@ function loadJSZip() {
   });
 }
 const WNS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const MCNS = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+// Icon-font characters (Font Awesome, Wingdings, Symbol bullets) sit in Unicode's private-use
+// area. Symbol-font bullets become "•"; other icons (phone, envelope, pin…) are dropped.
+const ICON_BULLETS = /[]/g;
+function cleanResumeGlyphs(s) {
+  return String(s || "")
+    .replace(ICON_BULLETS, "•")
+    .replace(/[-]/g, "")
+    .replace(/[ﬀ-ﬆ]/g, (c) => c.normalize("NFKC"))
+    .replace(/[­​‌‍⁠﻿]/g, "");
+}
+window.cleanResumeGlyphs = cleanResumeGlyphs;
+// Parts of a paragraph that are not its own text: formatting, deleted or field-code text,
+// text boxes (read as their own paragraphs) and the old-Word copy of a shape (mc:Fallback).
+function wordSkipNode(c) {
+  if (c.namespaceURI === MCNS && c.localName === "Fallback") return true;
+  return c.namespaceURI === WNS && /^(pPr|rPr|delText|instrText|txbxContent|footnoteReference|endnoteReference)$/.test(c.localName);
+}
 function wordParagraphText(p) {
   let out = "";
   function walk(n) {
     for (let c of n.childNodes || []) {
-      if (c.nodeType !== 1) continue;
-      if (c.namespaceURI === WNS && c.localName === "t")
-        out += c.textContent || "";
-      else if (c.namespaceURI === WNS && c.localName === "tab") out += "\t";
-      else if (
-        c.namespaceURI === WNS &&
-        (c.localName === "br" || c.localName === "cr")
-      )
-        out += "\n";
-      // Paragraph/run properties hold tab-stop definitions, not text.
-      else if (!(c.namespaceURI === WNS && (c.localName === "pPr" || c.localName === "rPr"))) walk(c);
+      if (c.nodeType !== 1 || wordSkipNode(c)) continue;
+      if (c.namespaceURI === WNS && c.localName === "t") out += c.textContent || "";
+      else if (c.namespaceURI === WNS && (c.localName === "tab" || c.localName === "ptab")) out += "\t";
+      else if (c.namespaceURI === WNS && (c.localName === "br" || c.localName === "cr")) out += "\n";
+      else if (c.namespaceURI === WNS && c.localName === "noBreakHyphen") out += "-";
+      else walk(c);
     }
   }
   walk(p);
   return out;
 }
+// Every paragraph in reading order: body text, table cells (row by row, cell by cell) and
+// text boxes, each read once. A text box (often a sidebar) floats beside the text, so its
+// paragraphs are read as a block just before the next section heading after its anchor.
+function wordParagraphs(root) {
+  let all = Array.from(root.getElementsByTagNameNS(WNS, "p")).filter((p) => {
+      for (let a = p.parentNode; a && a !== root; a = a.parentNode) if (a.namespaceURI === MCNS && a.localName === "Fallback") return false;
+      return true;
+    }),
+    boxOf = (p) => {
+      let box = null;
+      for (let a = p.parentNode; a && a !== root; a = a.parentNode) if (a.namespaceURI === WNS && a.localName === "txbxContent") box = a;
+      return box;
+    },
+    isHeading = (p) => {
+      let t = wordParagraphText(p).trim();
+      return t && (typeof jobloomSectionKey === "function" ? !!jobloomSectionKey(t) : t.length < 40 && t === t.toUpperCase() && /[A-Z]/.test(t));
+    },
+    out = [],
+    waiting = [];
+  for (let p of all) {
+    if (boxOf(p)) {
+      waiting.push(p);
+      continue;
+    }
+    if (waiting.length && isHeading(p)) out.push(...waiting.splice(0));
+    out.push(p);
+  }
+  return out.concat(waiting);
+}
+const CONTACT_RE = /[^\s@]+@[^\s@]+\.[a-z]{2,}|(?:\+?\d[\d\s().-]{8,}\d)|linkedin\.com|github\.com/i;
+// The document's main part, its parsed XML, its paragraphs, and contact lines that live only
+// in the page header or footer (many templates put the name and contact details there).
+async function wordDocumentParts(zip) {
+  let rels = (await zip.file("_rels/.rels")?.async("text")) || "",
+    main = (rels.match(/<Relationship\b[^>]*Type="[^"]*\/officeDocument"[^>]*Target="\/?([^"]+)"/) || rels.match(/<Relationship\b[^>]*Target="\/?([^"]+)"[^>]*Type="[^"]*\/officeDocument"/) || [])[1] || "word/document.xml";
+  if (!zip.file(main)) main = "word/document.xml";
+  let xml = await zip.file(main)?.async("text");
+  if (!xml) throw new Error("The Word document body could not be read.");
+  let strict = xml.includes("http://purl.oclc.org/ooxml/wordprocessingml/main");
+  if (strict) xml = xml.split("http://purl.oclc.org/ooxml/wordprocessingml/main").join(WNS);
+  let doc = new DOMParser().parseFromString(xml, "application/xml"),
+    body = doc.getElementsByTagNameNS(WNS, "body")[0];
+  if (doc.getElementsByTagName("parsererror").length || !body) throw new Error("The Word document structure could not be read.");
+  let paras = wordParagraphs(body),
+    bodyText = paras.map(wordParagraphText).join("\n"),
+    extraTop = [];
+  // Header/footer contact details: added only when the body itself has none.
+  let dir = main.replace(/[^/]*$/, ""),
+    docRels = (await zip.file(dir + "_rels/" + main.slice(dir.length) + ".rels")?.async("text")) || "",
+    targets = [...docRels.matchAll(/<Relationship\b[^>]*>/g)]
+      .map((m) => m[0])
+      .filter((r) => /Type="[^"]*\/(header|footer)"/.test(r))
+      .sort((a, b) => /\/header"/.test(b) - /\/header"/.test(a))
+      .map((r) => (r.match(/Target="([^"]+)"/) || [])[1])
+      .filter(Boolean);
+  if (!CONTACT_RE.test(bodyText.split("\n").slice(0, 15).join("\n"))) {
+    let seen = new Set(bodyText.split("\n").map((l) => l.trim().toLowerCase()));
+    for (let t of [...new Set(targets)]) {
+      let hx = await zip.file(t.startsWith("/") ? t.slice(1) : dir + t)?.async("text");
+      if (!hx) continue;
+      if (strict) hx = hx.split("http://purl.oclc.org/ooxml/wordprocessingml/main").join(WNS);
+      let hd = new DOMParser().parseFromString(hx, "application/xml");
+      if (hd.getElementsByTagName("parsererror").length) continue;
+      let lines = wordParagraphs(hd.documentElement)
+        .map((p) => cleanResumeGlyphs(wordParagraphText(p)).replace(/\s+$/, ""))
+        .filter((l) => l.trim() && !/^\s*(page\s*)?\d+(\s*(of|\/)\s*\d+)?\s*$/i.test(l));
+      if (!lines.some((l) => CONTACT_RE.test(l))) continue;
+      for (let l of lines) if (!seen.has(l.trim().toLowerCase())) seen.add(l.trim().toLowerCase()), extraTop.push(l);
+    }
+  }
+  return { main, doc, body, paras, extraTop, strict };
+}
 async function readWordDocxText(file) {
   let JSZip = await loadJSZip(),
     zip = await JSZip.loadAsync(file),
-    xml = await zip.file("word/document.xml")?.async("text");
-  if (!xml) throw new Error("The Word document body could not be read.");
-  let doc = new DOMParser().parseFromString(xml, "application/xml"),
-    body = doc.getElementsByTagNameNS(WNS, "body")[0];
-  if (doc.getElementsByTagName("parsererror").length || !body)
-    throw new Error("The Word document structure could not be read.");
-  return Array.from(body.getElementsByTagNameNS(WNS, "p"))
-    .map(wordParagraphText)
-    .join("\n");
+    { paras, extraTop } = await wordDocumentParts(zip),
+    bodyLines = paras.map((p) => cleanResumeGlyphs(wordParagraphText(p))),
+    text = [...extraTop, ...(extraTop.length ? [""] : []), ...bodyLines].join("\n");
+  return typeof unspaceHeadings === "function" ? unspaceHeadings(text) : text;
 }
 function newWordRun(doc, text, rPr) {
   let run = doc.createElementNS(WNS, "w:r");

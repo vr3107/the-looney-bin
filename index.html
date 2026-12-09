@@ -470,9 +470,11 @@
                 <div class="panelhead">
                   <h3>Resume library</h3>
                   <label class="btn btn-sm" style="cursor: pointer"
-                    >＋ Add resumes (DOCX or PDF)<input
+                    >＋ Add resumes<input
                       type="file"
-                      accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      accept=".docx,.docm,.dotx,.pdf,.doc,.odt,.ott,.rtf,.txt,.md,.text,.html,.htm,.pages,.png,.jpg,.jpeg,.webp,.bmp,.gif"
+                      title="Word (.docx, .doc), PDF (including scans), OpenDocument, Rich Text, plain text, web page, Pages, or a photo of your resume"
+                      data-resume-picker
                       id="resume-file"
                       multiple
                       hidden
@@ -490,7 +492,7 @@
                   <span class="tag">Selected resume</span>
                 </div>
                 <div class="field">
-                  <label>Resume content · imported from DOCX or PDF</label
+                  <label>Resume content · imported from your file</label
                   ><textarea
                     id="p-resume"
                     style="min-height: 275px"
@@ -558,6 +560,7 @@
     <script src="js/resume-analysis.js" defer></script>
     <script src="js/docx-export.js" defer></script>
     <script src="js/resume-formats.js" defer></script>
+    <script src="js/resume-readers.js" defer></script>
     <script src="js/application-history.js" defer></script>
     <script src="js/tailored-resume-editor.js" defer></script>
     <script src="js/job-resume-tools.js" defer></script>

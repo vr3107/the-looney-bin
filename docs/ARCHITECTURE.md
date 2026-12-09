@@ -131,7 +131,7 @@ Other data builders (run by hand when the data needs a refresh):
 |---|---|---|
 | Search | `job-search.js`, `company-jobs.js`, `job-index.js`, `search-relevance.js`, `geo-search.js`, `place-search.js`, `location-matching.js` | `api/boards.js`, `api/dice-search.js`, `api/workday.js`, `api/detect-careers.js` |
 | Job cards and window | `job-cards.js`, `job-details.js`, `job-resume-tools.js`, `save-button.js`, `add-job-link.js` | `api/job-from-link.js` |
-| Resumes | `resume-library.js`, `profile-resumes.js`, `resume-analysis.js`, `resume-matching.js`, `resume-formats.js`, `docx-export.js` | `api/files/[id].js` |
+| Resumes | `resume-library.js`, `profile-resumes.js`, `resume-analysis.js`, `resume-matching.js`, `resume-formats.js`, `docx-export.js`, `resume-readers.js` | `api/files/[id].js` |
 | Scoring and tailoring | `ats-score.js`, `ai-tailoring.js`, `tailor-studio.js`, `tailored-resume-editor.js`, `tailoring-controls.js`, `cover-letter.js` | `api/tailor.js` |
 | Tracking | `application-history.js`, `app-core.js` | |
 | Accounts | `auth-pages.js`, `account-boot.js`, `account-store.js`, `account-sync.js` | `api/_middleware.js`, `api/auth/[action].js`, `api/admin/[action].js`, `api/state.js`, `_lib/core.js`, `_lib/net.js` |
@@ -188,7 +188,7 @@ The browser files are plain scripts that share one global scope, so **order matt
 4. `job-details.js` · `location-matching.js` · `geo-search.js` · `resume-matching.js` · `profile-resumes.js`
 5. `search-relevance.js` · `job-search.js` · `company-jobs.js` · `job-index.js`
 6. `save-button.js` · `job-cards.js` · `place-search.js`
-7. `resume-library.js` · `resume-analysis.js` · `docx-export.js` · `resume-formats.js`
+7. `resume-library.js` · `resume-analysis.js` · `docx-export.js` · `resume-formats.js` · `resume-readers.js` (every file type, reading check)
 8. `application-history.js` · `tailored-resume-editor.js` · `job-resume-tools.js` · `tailoring-controls.js`
 9. `ats-score.js` · `ai-tailoring.js` · `cover-letter.js` · `tailor-studio.js`
 10. `account-sync.js` — last: starts syncing once everything else is ready
@@ -267,6 +267,7 @@ flowchart TD
     profile_resumes["profile-resumes.js"]
     resume_formats["resume-formats.js"]
     docx_export["docx-export.js"]
+    resume_readers["resume-readers.js"]
     resume_analysis["resume-analysis.js"]
     ats_score["ats-score.js"]
     ai_tailoring["ai-tailoring.js"]
@@ -292,6 +293,9 @@ flowchart TD
     cover_letter --> tailoring_controls
     docx_export --> resume_analysis
     docx_export --> resume_library
+    resume_readers --> docx_export
+    resume_readers --> resume_formats
+    resume_formats --> docx_export
     job_resume_tools --> docx_export
     job_resume_tools --> resume_analysis
     job_resume_tools --> resume_formats
@@ -428,6 +432,10 @@ flowchart LR
 | `cover-letter.js` | `tailoring-controls.js` | `jobloomSectionKey` |
 | `docx-export.js` | `resume-analysis.js` | `composedResume` |
 | `docx-export.js` | `resume-library.js` | `getResumeFile` |
+| `resume-formats.js` | `docx-export.js` | `cleanResumeGlyphs`, `wordDocumentParts`, `wordSkipNode` |
+| `resume-readers.js` | `docx-export.js` | `loadJSZip`, `wordDocumentParts`, `readWordDocxText`, `cleanResumeGlyphs`, `CONTACT_RE` |
+| `resume-readers.js` | `resume-formats.js` | `readPdfText`, `loadPdfJs` |
+| `resume-readers.js` | `tailoring-controls.js` | `jobloomSectionKey` |
 | `job-cards.js` | `app-core.js` | `updateUI`, `searchBoards`, `renderJobs` |
 | `job-cards.js` | `resume-library.js` | `activeResume` |
 | `job-cards.js` | `resume-matching.js` | `saveLive`, `liveListings`, `liveResults` |

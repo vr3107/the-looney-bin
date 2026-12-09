@@ -161,9 +161,24 @@ AI tailoring and cover letters call the Pages Function `functions/api/tailor.js`
 
 The browser ranks jobs from the configured public feeds and calls `functions/api/dice-search.js` for Dice listings. Dice's MCP search supports paged results; the app requests up to three pages per entered role and stores the returned direct posting URL on each result. Dice postings appear in the ranked results with an **Open Dice posting** button (or a **Dice posting** button when the same job also came from another feed). When Dice's service returns an error or no postings, a Dice card at the top of the results links to the same search on dice.com for each entered role, carrying the location, remote/hybrid, and posting-age filters. In a place search (see **Location search**) Dice is asked for the town and the distance in miles, for on-site and hybrid jobs. LinkedIn does not expose an open job-listing feed for this app, so the search page provides per-role links into LinkedIn's own job search instead of scraping its listings. Indeed, ZipRecruiter, and Google Jobs are also available as targeted external searches. Source links on imported result cards point to the specific posting where the feed supplies one.
 
-## Resumes: DOCX and PDF
+## Resumes: file types and layouts
 
-Upload resumes as Word (.docx) or text-based PDF files. The original file is stored unchanged in the browser and can be downloaded again at any time. PDF text is rebuilt from the page layout, so line breaks, indentation, and the spacing between columns (for example, right-aligned dates) are kept. Tailored versions of a PDF resume download as PDF, DOCX, or TXT with that spacing intact; the original PDF's fonts and graphics are not reproduced. Scanned, image-only PDFs can't be read.
+Upload resumes as Word (.docx, .docm, .dotx, or old .doc), PDF (text-based or scanned), OpenDocument (.odt), Rich Text (.rtf), plain text (.txt, .md), a web page (.html), Apple Pages (read from the preview copy Pages saves inside the file), or a photo or screenshot (.png, .jpg, .webp). Everything is read in the browser; the file isn't sent anywhere to be read. The original file is stored unchanged and can be downloaded again at any time.
+
+The readers handle common resume layouts (`js/resume-readers.js`, `js/docx-export.js`, `js/resume-formats.js`):
+
+- **Two-column templates** (a sidebar beside the main column): each column is read top to bottom, left column first. The name and title over both columns stay at the top. Right-aligned dates and a date column on the left are kept on the same line as their job.
+- **Text boxes and sidebars** in Word, OpenDocument and Rich Text: read once (Word also stores an old copy of each box, which is skipped), as a block before the next section heading.
+- **Tables:** read row by row.
+- **Name and contact details in the page header or footer:** added at the top when the body doesn't have them.
+- **Icons:** icon-font symbols (phone, envelope, pin) are dropped; Symbol and Wingdings bullets become "•". Ligatures (ﬁ, ﬂ) and invisible characters are cleaned up.
+- **Spaced-out headings** (`S K I L L S`) are joined back into words.
+- **Different heading names**, such as Areas of Expertise, Relevant Experience, Education & Training, or Summary of Qualifications.
+- **Scans and photos:** read with on-device text recognition ([Tesseract](https://github.com/naptha/tesseract.js), Apache-2.0, loaded from jsDelivr when needed; the site's Content Security Policy allows WebAssembly for this).
+
+After each upload, a **reading check** shows the sections, word count, and contact details that were found. It also warns about anything missing or unusual, such as no Experience heading, very little text, or text read from a scan.
+
+Tailored .docx downloads edit your original Word file in place, including text-box text. Other file types download in a clean standard layout. Tailored versions of a PDF resume download as PDF, DOCX, or TXT with its spacing intact; the original PDF's fonts and graphics are not reproduced.
 
 ## Find page filters
 
