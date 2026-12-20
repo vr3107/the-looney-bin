@@ -37,6 +37,7 @@ export default {
   id: "career_advisor",
   version: "1.0.0",
   tier: "quality",
+  timeoutMs: 60_000,
   tools: ["ats_breakdown", "resume_years"],
   prompt: PROMPT.version,
   async run(ctx, { resume, jobs, question }) {

@@ -9,6 +9,9 @@ import { bindTools, toolsFor } from "./tools.js";
 import { now } from "../core.js";
 
 export const BUDGET = { steps: 6, calls: 8, stepMs: 25_000 };
+// How long a caller may hold the request open for each workflow. Work after the reply is cut off by
+// Cloudflare about 30 seconds later, so long workflows finish inside the request.
+export const MAX_WAIT = { match_analysis: 25, application_draft: 40, career_advice: 75, tailor_for_job: 150 };
 const DAILY_DEFAULT = 60;
 
 const matchInputs = {
@@ -94,12 +97,12 @@ export async function runTask({ env, user, task, inputs, flags, waitUntil }) {
           try {
             if (off.has(id)) throw new Error("agent_off");
             try {
-              res = await withTimeout(agent.run(ctx, input), BUDGET.stepMs);
+              res = await withTimeout(agent.run(ctx, input), agent.timeoutMs || BUDGET.stepMs);
             } catch (e) {
               // One retry after a short pause for a temporary provider problem (busy, 5xx, timeout).
               if (e?.quotaLimit || e?.budget || e?.quota || !/busy|timeout|5\d\d|overload|unavailable|fetch failed|step_timeout/i.test(String(e?.message) + (e?.busy ? " busy" : ""))) throw e;
               await new Promise((r) => setTimeout(r, 1500));
-              res = await withTimeout(agent.run(ctx, input), BUDGET.stepMs);
+              res = await withTimeout(agent.run(ctx, input), agent.timeoutMs || BUDGET.stepMs);
               reason = "retried once";
             }
             if (res?.output?.cached) status = "ok";

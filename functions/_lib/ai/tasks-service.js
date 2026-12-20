@@ -68,6 +68,12 @@ export async function startTask({ env: realEnv, user, type, input = {}, waitUnti
 export async function readTask(db, user, id) {
   const t = await db.prepare("SELECT id, type, status, input, result, error, created_at, updated_at FROM ai_tasks WHERE id = ? AND user_id = ?").bind(String(id).slice(0, 80), user.id).first();
   if (!t) return null;
+  // A task still "running" after 4 minutes was cut off (the request ended): say so.
+  if ((t.status === "running" || t.status === "queued") && now() - t.updated_at > 240) {
+    await db.prepare("UPDATE ai_tasks SET status = 'failed', error = 'timed_out', updated_at = ? WHERE id = ? AND status IN ('running','queued')").bind(now(), t.id).run();
+    t.status = "failed";
+    t.error = "timed_out";
+  }
   const { results: steps } = await db.prepare("SELECT seq, agent, agent_version, prompt_version, status, checks, ms FROM ai_task_steps WHERE task_id = ? ORDER BY seq").bind(t.id).all();
   const parse = (s) => {
     try {

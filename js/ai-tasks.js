@@ -150,6 +150,7 @@ ${(us.usage || []).length ? `<table class="ai2-table"><thead><tr><th>Feature</th
   const ERR = {
     daily_ai_limit: "You've used today's AI allowance. It resets at midnight UTC.",
     rate_limited: "Too many AI requests at once. Try again in a minute.",
+    timed_out: "That took too long and was stopped. Try again; it is usually faster the second time.",
     job_must_be_saved: "Save this job first, so the tailored version can be kept with it.",
     not_enough_saved_jobs: "Save at least two jobs (with their descriptions) first.",
     not_found: "Couldn't find your resume. Add one in My profile first.",
@@ -159,10 +160,11 @@ ${(us.usage || []).length ? `<table class="ai2-table"><thead><tr><th>Feature</th
   let status = null;
   const ready = api("/api/ai/status").then((r) => (status = r.ok ? r.data : { enabled: false }));
   // Starts a task and waits for it (polling after the first 20 seconds).
+  const WAIT = { tailor_for_job: 150, career_advice: 75, application_draft: 40 };
   async function runTask(type, input) {
-    const r = await api("/api/ai/tasks", { type, input, wait: 20 });
+    const r = await api("/api/ai/tasks", { type, input, wait: WAIT[type] || 20 });
     let t = r.data.task;
-    for (let i = 0; r.status === 202 && t && i < 25 && !["done", "failed", "needs_approval"].includes(t.status); i++) {
+    for (let i = 0; r.status === 202 && t && i < 40 && !["done", "failed", "needs_approval"].includes(t.status); i++) {
       await new Promise((res) => setTimeout(res, 2000));
       const g = await api(`/api/ai/tasks/${encodeURIComponent(t.id)}`);
       if (g.ok) t = g.data.task;
@@ -174,7 +176,7 @@ ${(us.usage || []).length ? `<table class="ai2-table"><thead><tr><th>Feature</th
   // Tailoring proposal, inside the deep match panel of a saved job.
   function proposalHtml(t) {
     const r = t.result || {};
-    if (t.status === "failed" || !r.edits) return `<p class="ai2-err">${esc(ERR[t.error] || "No tailored version this time. The Tailor resume screen still works.")}</p>`;
+    if (t.status === "failed" || !r.edits) return `<p class="ai2-err">${esc(ERR[t.error] || (t.status === "running" ? "Still working. Close this and run it again in a minute." : "No tailored version this time. The Tailor resume screen still works."))}</p>`;
     if (!r.edits.length) return `<p class="ai2-lead">No safe changes to suggest for this job.${r.dropped?.length ? ` ${r.dropped.length} suggestion${r.dropped.length === 1 ? " was" : "s were"} removed because they added things your resume doesn't show.` : ""}</p>`;
     const why = [...new Set((r.dropped || []).map((d) => d.reason))];
     return `<div class="ai2-prop" data-task="${esc(t.id)}">
@@ -217,7 +219,7 @@ ${e.reason ? `<small>${esc(e.reason)}</small>` : ""}</li>`,
         job = jobs.find((j) => j.id === head.dataset.job) || null;
       if (!job) return (tout.innerHTML = `<p class="ai2-err">${ERR.job_must_be_saved}</p>`);
       btn.disabled = true;
-      btn.textContent = "Drafting… (20–40 seconds)";
+      btn.textContent = "Drafting… (up to 2 minutes)";
       const resume = typeof jobResume === "function" ? jobResume(job) : null,
         base = resume?.baseResumeId ? (data.resumes || []).find((x) => x.id === resume.baseResumeId) : resume;
       const t = await runTask("tailor_for_job", { job_id: job.id, resume_id: originalResumeId(base) });

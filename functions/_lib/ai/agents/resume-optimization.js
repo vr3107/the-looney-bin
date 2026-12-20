@@ -10,6 +10,8 @@ export default {
   id: "resume_optimization",
   version: "1.0.0",
   tier: "quality",
+  // A full rewrite with the quality model takes 30-90 seconds.
+  timeoutMs: 110_000,
   tools: ["ats_breakdown"],
   prompt: "tailor@legacy",
   async run(ctx, { job, resume, job_profile, match, intensity = "balanced" }) {
