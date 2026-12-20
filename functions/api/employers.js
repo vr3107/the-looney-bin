@@ -4,7 +4,8 @@
 // POST   /api/employers {action: approve|pause|resume|key, id, key?} → manage a connection
 // DELETE /api/employers?id=…                → remove a connection
 import { json, fail, readJson, uid, rateOk, now, logEvent } from "../_lib/core.js";
-import { PROVIDERS, okBoard, sealKey, encryptionReady, boardJobs, boardInfo, linkPublic } from "../_lib/employers.js";
+import { PROVIDERS, okBoard, sealKey, encryptionReady, boardJobs, boardInfo, linkPublic, boardOnDomain } from "../_lib/employers.js";
+import { queueEmail } from "../_lib/mail.js";
 import { detectAts, isPublicUrl } from "./detect-careers.js";
 
 const isOwner = (data) => data.user?.role === "owner";
@@ -17,8 +18,8 @@ export async function onRequestGet({ env, data }) {
   if (!canHire(data)) return fail("recruiter_only", 403);
   const admin = isOwner(data),
     { results } = admin
-      ? await env.DB.prepare("SELECT l.*, u.email AS owner_email, u.company AS owner_company, u.email_verified AS owner_verified FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id ORDER BY l.status = 'pending' DESC, l.created_at DESC LIMIT 500").all()
-      : await env.DB.prepare("SELECT * FROM employer_links WHERE owner_id = ? ORDER BY created_at DESC").bind(data.user.id).all();
+      ? await env.DB.prepare("SELECT l.*, u.email AS owner_email, u.company AS owner_company, u.company_domain AS owner_domain, u.email_verified AS owner_verified FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id ORDER BY l.status = 'pending' DESC, l.created_at DESC LIMIT 500").all()
+      : await env.DB.prepare("SELECT l.*, u.email_verified AS owner_verified, u.company_domain AS owner_domain FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id WHERE l.owner_id = ? ORDER BY l.created_at DESC").bind(data.user.id).all();
   // Applications in the last 30 days for each of the person's own jobs (counts only).
   const own = results.filter((l) => l.owner_id === data.user.id),
     byLink = {};
@@ -79,6 +80,12 @@ export async function onRequestPost({ request, env, data }) {
   if (body.action) {
     const link = await db.prepare("SELECT * FROM employer_links WHERE id = ?").bind(String(body.id || "")).first();
     if (!link || (link.owner_id !== me.id && !isOwner(data))) return fail("not_found", 404);
+    if (body.action === "verify") {
+      // The site owner checked the company another way (e.g. by phone or LinkedIn).
+      if (!isOwner(data)) return fail("owner_only", 403);
+      await db.prepare("UPDATE employer_links SET domain_check = 'owner_verified' WHERE id = ?").bind(link.id).run();
+      return json({ ok: true });
+    }
     if (body.action === "approve" || body.action === "resume") {
       if (!isOwner(data)) return fail("owner_only", 403);
       await db.prepare("UPDATE employer_links SET status = 'approved', approved_at = COALESCE(approved_at, ?), last_error = '' WHERE id = ?").bind(now(), link.id).run();
@@ -115,13 +122,20 @@ export async function onRequestPost({ request, env, data }) {
   }
   const id = uid(),
     owner = isOwner(data),
-    t = now();
+    t = now(),
+    domain = me.company_domain || "",
+    check = owner ? "owner_verified" : !domain ? "no_domain" : (await boardOnDomain(domain, provider, board, String(body.url || "").slice(0, 500))) ? "matched" : "not_found";
   await db
-    .prepare("INSERT INTO employer_links (id, owner_id, provider, board, company, contact, key_sealed, status, created_at, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, me.id, provider, board, company, contact, await sealKey(env, key, id), owner ? "approved" : "pending", t, owner ? t : null)
+    .prepare("INSERT INTO employer_links (id, owner_id, provider, board, company, contact, key_sealed, status, created_at, approved_at, domain_check) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, me.id, provider, board, company, contact, await sealKey(env, key, id), owner ? "approved" : "pending", t, owner ? t : null, check)
     .run();
   await logEvent(db, request, me.id, "employer_connected");
-  return json({ ok: true, id, status: owner ? "approved" : "pending", openJobs: jobs.length });
+  // The site owner reviews new companies within 24–48 hours: tell them now (a reminder follows at 24 hours).
+  if (!owner) {
+    const { results: owners } = await db.prepare("SELECT email FROM users WHERE role = 'owner' AND disabled = 0").all();
+    for (const o of owners) await queueEmail(db, env, "review", o.email, { company, board, provider: PROVIDERS[provider].name, recruiter: me.email, recruiterCompany: me.company || "", domain, check, site: new URL(request.url).origin });
+  }
+  return json({ ok: true, id, status: owner ? "approved" : "pending", openJobs: jobs.length, domainCheck: check, domain });
 }
 
 export async function onRequestDelete({ request, env, data }) {

@@ -20,8 +20,22 @@
     same_origin_required: "This request was blocked. Reload the page and try again.",
     company_required: "Enter your company’s name.",
     work_email_required: "Use your work email at your company (not Gmail, Yahoo, Outlook or another personal email). We’ll send a link to confirm it.",
+    website_required: "Enter your company’s website, like acme.com.",
+    domain_mismatch: "Your work email must be on your company’s website domain. For example, for acme.com use you@acme.com.",
   };
   const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|zohomail|yandex|tutanota|tuta|fastmail|hey|qq|163|126|rediffmail|inbox|hushmail|mailfence|duck|yopmail|mailinator|guerrillamail|10minutemail|tempmail|sharklasers)\.[a-z.]+$/i;
+  // Same rule as the server: careers.acme.com → acme.com; www.acme.co.uk → acme.co.uk.
+  function baseDomain(v) {
+    let host = String(v || "").trim().toLowerCase();
+    try {
+      host = new URL(/^https?:\/\//.test(host) ? host : "https://" + host).hostname;
+    } catch {
+      return "";
+    }
+    host = host.replace(/^www\./, "").replace(/\.$/, "");
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return "";
+    return host.split(".").slice(/\.(co|com|org|net|ac|gov|edu|ltd|plc)\.[a-z]{2}$/.test(host) ? -3 : -2).join(".");
+  }
   function show(message) {
     error.textContent = message;
     error.hidden = !message;
@@ -114,6 +128,10 @@
       body.company = $("f-company").value.trim();
       if (body.company.length < 2) return show(MESSAGES.company_required);
       if (FREE_MAIL.test(body.email.split("@")[1] || "")) return show(MESSAGES.work_email_required);
+      body.website = $("f-website").value.trim();
+      let site = baseDomain(body.website);
+      if (!site) return show(MESSAGES.website_required);
+      if (baseDomain(body.email.split("@")[1] || "") !== site) return show(`Your work email must be on ${site}, like you@${site}.`);
     }
     if (signup) {
       body.name = $("f-name").value.trim();
@@ -129,6 +147,13 @@
     submit.textContent = signup ? "Creating your account…" : "Signing in…";
     let r = await lbApi("/api/auth/" + mode, { method: "POST", body }).catch(() => null);
     if (r?.ok) return enter(r.data.user);
+    // A recruiter invite always makes a recruiter account: switch to the recruiter form for the company details.
+    if (signup && as !== "recruiter" && ["company_required", "website_required", "work_email_required", "domain_mismatch"].includes(r?.data?.error)) {
+      submit.disabled = false;
+      submit.textContent = label;
+      $("tab-recruiter").click();
+      return show("This invite is for a recruiter account. Add your company’s name and website, and use your work email.");
+    }
     submit.disabled = false;
     submit.textContent = label;
     show(!r ? "Couldn’t reach the server. Check your connection and try again." : r.data.message || MESSAGES[r.data.error] || "Something went wrong. Please try again.");
@@ -144,9 +169,9 @@
         client_id: config.googleClientId,
         callback: async (res) => {
           show("");
-          let r = await lbApi("/api/auth/google", { method: "POST", body: { credential: res.credential, invite: $("f-invite")?.value.trim() || invite, accountType: as, company: $("f-company")?.value.trim() || "" } }).catch(() => null);
+          let r = await lbApi("/api/auth/google", { method: "POST", body: { credential: res.credential, invite: $("f-invite")?.value.trim() || invite, accountType: as, company: $("f-company")?.value.trim() || "", website: $("f-website")?.value.trim() || "" } }).catch(() => null);
           if (r?.ok) return enter(r.data.user);
-          show(r?.data.error === "company_required" || r?.data.error === "work_email_required" ? MESSAGES[r.data.error] : r?.data.error === "invite_invalid" ? "This Google account doesn’t have an account here yet. Sign up with an invite code first." : MESSAGES[r?.data.error] || "Google sign-in didn’t work. Please try again.");
+          show(["company_required", "work_email_required", "website_required", "domain_mismatch"].includes(r?.data.error) ? MESSAGES[r.data.error] : r?.data.error === "invite_invalid" ? "This Google account doesn’t have an account here yet. Sign up with an invite code first." : MESSAGES[r?.data.error] || "Google sign-in didn’t work. Please try again.");
         },
       });
       google.accounts.id.renderButton($("google-btn"), { theme: "outline", size: "large", width: 340, text: signup ? "signup_with" : "signin_with" });

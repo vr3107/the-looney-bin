@@ -129,6 +129,11 @@ function lbBlockUnsafeLink(e) {
   }
 }
 for (const type of ["click", "auxclick"]) document.addEventListener(type, lbBlockUnsafeLink, true);
+// Easy Apply labels on job cards. Kept out of the job's tags, which feed match scoring.
+function easyApplyBadges(x) {
+  if (!x?.easyApply) return "";
+  return '<span class="tag tag-ea">⚡ Easy Apply</span>' + (x.easyApply.verified ? '<span class="tag tag-verified" title="Recruiter’s work email confirmed on the company’s domain, jobs from the company’s own hiring system, approved by the site owner">✓ Verified employer</span>' : "");
+}
 function esc(x = "") {
   return String(x).replace(
     /[&<>"']/g,
@@ -350,7 +355,7 @@ function renderJobs() {
     ? arr
         .map((x) => {
           let s = score(x);
-          return `<article class="card job"><div class="jobtop"><div style="display:flex;gap:11px"><div class="companylogo">${esc((x.company || "?")[0].toUpperCase())}</div><div><h3>${esc(x.title)}</h3><div class="company">${esc(x.company)}${x.location ? " · " + esc(x.location) : ""}</div></div></div><span class="score">${s === null ? "Add resume" : s + "% match"}</span></div><div class="tags">${
+          return `<article class="card job"><div class="jobtop"><div style="display:flex;gap:11px"><div class="companylogo">${esc((x.company || "?")[0].toUpperCase())}</div><div><h3>${esc(x.title)}</h3><div class="company">${esc(x.company)}${x.location ? " · " + esc(x.location) : ""}</div></div></div><span class="score">${s === null ? "Add resume" : s + "% match"}</span></div><div class="tags">${easyApplyBadges(x)}${
             (x.tags || [])
               .slice(0, 4)
               .map((t) => `<span class="tag">${esc(t)}</span>`)

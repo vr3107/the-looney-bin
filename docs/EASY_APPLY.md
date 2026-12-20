@@ -18,8 +18,8 @@ Easy Apply lets job seekers apply from The Looney Bin to jobs at companies that 
 Recruiters have their own account type and their own workspace, separate from the job search app:
 
 - **Sign up:** at `/recruiters/signup`, or choose **Recruiter** on the sign-up page. An invite made **For a recruiter** always creates a recruiter account.
-- **Company and work email:** recruiters sign up with their company's name and their work email at that company. Personal email services such as Gmail, Yahoo, Outlook.com and iCloud are refused, on the server as well as the page.
-- **Confirming the email:** a one-time link is emailed to the work address, valid for 48 hours. **Send the link again** replaces it, and only the newest link works. Until it's confirmed, the account can't connect companies; the server refuses, not just the page. Signing up with a Google work account counts as confirmed, since Google has already checked the address.
+- **Company, website and work email:** recruiters sign up with their company's name, its website, and their work email on that website's domain. For example, `acme.com` needs `you@acme.com` or an address on a subdomain such as `careers.acme.com`. Personal email services such as Gmail, Yahoo, Outlook.com and iCloud are refused, and the server enforces all of this as well as the page.
+- **Confirming the email:** the confirmation email has a one-time link and a 6-digit code (5 tries), both valid for 48 hours. Using either one cancels the other. **Send a new email** replaces both. Until the email is confirmed, the account can't connect companies; the server refuses. Signing up with a Google work account counts as confirmed.
 - **What the site owner sees:** each recruiter's company and whether their work email is confirmed, both in the people list and next to every company connection waiting for approval.
 - **Sign in:** at `/recruiters/signin`, or choose **Recruiter** on the sign-in page. Recruiters always land in the recruiter workspace at `/recruiter`, and job seekers always land in the job search app, whichever sign-in page they used.
 - **What the workspace shows:** your connected companies, application counts (in all, the last 30 days, and per job), and your account settings.
@@ -35,6 +35,12 @@ Connecting takes about 5 minutes, in the recruiter workspace › **Your companie
    - Greenhouse: Configure › Dev Center › API Credential Management › Create new API key, type **Job board**.
    - Lever (Super Admin): Settings › Integrations and API › API Credentials › Generate New Key, with only **Read posting**, **Read posting apply form** and **Apply to posting**.
 3. **Paste the key and press Connect.** Extra spaces, quotes or a "Basic " prefix copied with the key are removed automatically.
+
+**Company check:** when a recruiter connects a job board, The Looney Bin looks for it on the company's own website. It checks the home page, `/careers`, `/jobs`, `careers.` and `jobs.` addresses, and the careers link the recruiter pasted, if that's on the company domain. The result shows to the recruiter and to the site owner: either "✓ acme.com links to this job board" or "⚠ Not found on acme.com".
+
+**Review in 24–48 hours:** new connections wait for the site owner's approval. Recruiters see "In review · usually 24–48 hours". The site owner gets an email for each new company, and a reminder if it's still waiting after 24 hours. In the approval list, anything over 48 hours is marked.
+
+**Verified employer badge:** job seekers see **✓ Verified employer** on Easy Apply jobs when all three are true: the site owner approved the company, the recruiter confirmed a work email, and the job board was found on the company's website. If the board isn't on the website, the site owner can check the company another way (for example by phone or its LinkedIn page) and press **Mark checked**. The badge is kept out of the job's tags, so it doesn't affect match scores.
 
 New connections wait for the site owner's approval. Once live, you see how many applications were sent. If your key stops working, the connection pauses and shows the error. Press **New key** to fix it.
 

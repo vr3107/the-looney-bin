@@ -10,7 +10,7 @@ import { vapidKeys } from "../../_lib/alerts.js";
 // database reads and writes low.)
 const SEEN_DAYS = 60;
 
-export async function onRequestGet({ env, data, params }) {
+export async function onRequestGet({ request, env, data, params }) {
   if (data.user?.role !== "runner" || params.action !== "worklist") return fail("not_found", 404);
   const db = env.DB;
   const { results: alerts } = await db
@@ -21,6 +21,18 @@ export async function onRequestGet({ env, data, params }) {
        WHERE a.active = 1 LIMIT 200`,
     )
     .all();
+  // Companies still waiting for review after 24 hours: remind the site owner once.
+  const { results: late } = await db.prepare("SELECT l.id, l.company, l.board, l.provider, l.domain_check, u.email AS recruiter, u.company AS rc, u.company_domain AS domain FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id WHERE l.status = 'pending' AND l.created_at < ? AND l.reminded_at IS NULL LIMIT 20").bind(now() - 86400).all();
+  if (late.length) {
+    const { results: owners } = await db.prepare("SELECT email FROM users WHERE role = 'owner' AND disabled = 0").all();
+    const site = new URL(request.url).origin,
+      stmts = [];
+    for (const l of late) {
+      for (const o of owners) stmts.push(db.prepare("INSERT INTO outbox (id, kind, to_email, payload, created_at) VALUES (?, 'review', ?, ?, ?)").bind(crypto.randomUUID(), o.email, JSON.stringify({ reminder: true, company: l.company, board: l.board, provider: l.provider === "lever" ? "Lever" : "Greenhouse", recruiter: l.recruiter || "", recruiterCompany: l.rc || "", domain: l.domain || "", check: l.domain_check, site }), now()));
+      stmts.push(db.prepare("UPDATE employer_links SET reminded_at = ? WHERE id = ?").bind(now(), l.id));
+    }
+    await db.batch(stmts);
+  }
   const { results: outbox } = await db.prepare("SELECT id, kind, to_email, payload FROM outbox WHERE tries < 5 ORDER BY created_at LIMIT 50").all();
   const mail = outbox.map((o) => ({ id: o.id, kind: o.kind, to: o.to_email, ...JSON.parse(o.payload) }));
   if (!alerts.length) return json({ alerts: [], subs: {}, vapid: null, outbox: mail });

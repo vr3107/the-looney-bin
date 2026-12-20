@@ -163,7 +163,7 @@ function renderJobs() {
     box.innerHTML = arr
       .map(
         (x) =>
-          `<article class="card job"><div class="jobtop"><div style="display:flex;gap:11px"><div class="companylogo">${esc((x.company || "?")[0].toUpperCase())}</div><div><h3>${esc(x.title)}</h3><div class="company">${esc(x.company)} · ${esc(x.location || "Remote")}</div></div></div><span class="score">${x.match}% resume match</span></div><div class="tags">${x.salary ? `<span class="tag">${esc(x.salary)}</span>` : ""}${(
+          `<article class="card job"><div class="jobtop"><div style="display:flex;gap:11px"><div class="companylogo">${esc((x.company || "?")[0].toUpperCase())}</div><div><h3>${esc(x.title)}</h3><div class="company">${esc(x.company)} · ${esc(x.location || "Remote")}</div></div></div><span class="score">${x.match}% resume match</span></div><div class="tags">${easyApplyBadges(x)}${x.salary ? `<span class="tag">${esc(x.salary)}</span>` : ""}${(
             x.tags || []
           )
             .slice(0, 3)
@@ -187,7 +187,7 @@ function renderJobs() {
     ? arr
         .map((x) => {
           let s = score(x);
-          return `<article class="card job"><div class="jobtop"><div style="display:flex;gap:11px"><div class="companylogo">${esc((x.company || "?")[0].toUpperCase())}</div><div><h3>${esc(x.title)}</h3><div class="company">${esc(x.company)}${x.location ? " · " + esc(x.location) : ""}</div></div></div><span class="score">${s === null ? "Add resume" : s + "% match"}</span></div><div class="tags">${
+          return `<article class="card job"><div class="jobtop"><div style="display:flex;gap:11px"><div class="companylogo">${esc((x.company || "?")[0].toUpperCase())}</div><div><h3>${esc(x.title)}</h3><div class="company">${esc(x.company)}${x.location ? " · " + esc(x.location) : ""}</div></div></div><span class="score">${s === null ? "Add resume" : s + "% match"}</span></div><div class="tags">${easyApplyBadges(x)}${
             (x.tags || [])
               .slice(0, 4)
               .map((t) => `<span class="tag">${esc(t)}</span>`)

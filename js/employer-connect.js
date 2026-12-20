@@ -19,7 +19,17 @@
   };
   const errText = (d) => ERR[d?.error] || "Something went wrong. Please try again.";
   // ---------- employers: connect a company (recruiter workspace) ----------
-  const STATUS = { pending: "Waiting for approval", approved: "Live", paused: "Paused" };
+  const STATUS = { pending: "In review", approved: "Live", paused: "Paused" };
+  const CHECK = {
+    matched: (d) => `✓ ${d || "Company website"} links to this job board`,
+    not_found: (d) => `⚠ Not found on ${d || "the company website"}`,
+    no_domain: () => "⚠ No company website on record",
+    owner_verified: () => "✓ Checked by the site owner",
+  };
+  const ago = (t) => {
+    let h = (Date.now() / 1000 - t) / 3600;
+    return h < 1 ? "just now" : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
+  };
   const STEPS = {
     greenhouse: {
       steps: ["In Greenhouse, open <b>Configure</b> (the gear icon) › <b>Dev Center</b> › <b>API Credential Management</b>.", "Choose <b>Create new API key</b>. Set the API type to <b>Job board</b> and name it “The Looney Bin”.", "Copy the key and paste it below."],
@@ -34,11 +44,14 @@
   };
   const plain = (h) => h.replace(/<[^>]+>/g, "");
   function linkRow(l, admin) {
-    return `<div data-link="${esc(l.id)}"><span><b>${esc(l.company)}</b> <span class="help">${esc(l.providerName)} · ${esc(l.board)}</span><br><span class="help">${esc(STATUS[l.status] || l.status)} · ${l.applications} application${l.applications === 1 ? "" : "s"} sent${admin && l.ownerEmail ? ` · added by ${esc(l.ownerEmail)}${l.ownerCompany ? ` (${esc(l.ownerCompany)})` : ""} · ${l.ownerVerified ? "✓ work email confirmed" : "work email not confirmed"}` : ""}${l.contact ? " · " + esc(l.contact) : ""}</span>${l.lastError ? `<br><span class="help bad">${esc(l.lastError)}</span>` : ""}${
+    let check = CHECK[l.domainCheck] ? CHECK[l.domainCheck](l.ownerDomain) : "",
+      late = l.status === "pending" && Date.now() / 1000 - l.createdAt > 48 * 3600,
+      review = l.status === "pending" ? ` · submitted ${ago(l.createdAt)}${admin ? (late ? " · <b class='bad'>over 48 hours</b>" : "") : " · usually 24–48 hours"}` : "";
+    return `<div data-link="${esc(l.id)}"><span><b>${esc(l.company)}</b>${l.verified ? ' <span class="ea-verified" title="Approved, work email confirmed, and the job board is on the company’s website">✓ Verified employer</span>' : ""} <span class="help">${esc(l.providerName)} · ${esc(l.board)}</span><br><span class="help">${esc(STATUS[l.status] || l.status)}${review}${check ? " · " + esc(check) : ""} · ${l.applications} application${l.applications === 1 ? "" : "s"} sent${admin && l.ownerEmail ? ` · added by ${esc(l.ownerEmail)}${l.ownerCompany ? ` (${esc(l.ownerCompany)})` : ""} · ${l.ownerVerified ? "✓ work email confirmed" : "work email not confirmed"}` : ""}${l.contact ? " · " + esc(l.contact) : ""}</span>${l.lastError ? `<br><span class="help bad">${esc(l.lastError)}</span>` : ""}${
       l.recent?.length ? `<br><span class="help">Last 30 days: ${l.recent.slice(0, 6).map((r) => `${esc(r.title)} (${r.applications})`).join(" · ")}${l.recent.length > 6 ? ` · +${l.recent.length - 6} more` : ""}</span>` : ""
     }</span><span class="lb-row">${
       admin && l.status !== "approved" ? `<button class="btn btn-sm btn-primary" data-act="${l.status === "pending" ? "approve" : "resume"}">${l.status === "pending" ? "Approve" : "Resume"}</button>` : ""
-    }${l.status === "approved" ? '<button class="btn btn-sm" data-act="pause">Pause</button>' : ""}${!admin || l.lastError ? '<button class="btn btn-sm" data-act="key">New key</button>' : ""}<button class="btn btn-sm" data-act="remove">Remove</button></span></div>`;
+    }${admin && l.domainCheck !== "owner_verified" && l.domainCheck !== "matched" ? '<button class="btn btn-sm" data-act="verify" title="You checked this company another way, e.g. by phone or its LinkedIn page">Mark checked</button>' : ""}${l.status === "approved" ? '<button class="btn btn-sm" data-act="pause">Pause</button>' : ""}${!admin || l.lastError ? '<button class="btn btn-sm" data-act="key">New key</button>' : ""}<button class="btn btn-sm" data-act="remove">Remove</button></span></div>`;
   }
   async function api(method, body, q = "") {
     let r = await fetch("/api/employers" + q, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
@@ -156,12 +169,16 @@ ${d.admin ? '<p class="help">To bring a recruiter on, create an invite “For a 
       if (!chosen) return say("Find your job board first.", true);
       let add = $("ea-link-add");
       add.disabled = true;
-      let r = await api("POST", { company: $("ea-co").value, provider: chosen.provider, board: chosen.board, key: $("ea-key").value, contact: $("ea-contact").value });
+      let r = await api("POST", { company: $("ea-co").value, provider: chosen.provider, board: chosen.board, key: $("ea-key").value, contact: $("ea-contact").value, url: $("ea-url").value.trim() });
       add.disabled = false;
       if (!r.ok) return say(errText(r.data), true);
       $("ea-key").value = "";
       let n = `${r.data.openJobs} open job${r.data.openJobs === 1 ? "" : "s"}`;
-      say(r.data.status === "approved" ? `Connected: ${n} now offer${r.data.openJobs === 1 ? "s" : ""} Easy Apply.` : `Connected (${n}). It goes live once the site owner approves it.`);
+      say(
+        r.data.status === "approved"
+          ? `Connected: ${n} now offer${r.data.openJobs === 1 ? "s" : ""} Easy Apply.`
+          : `Connected (${n}). We review new companies within 24–48 hours.${r.data.domainCheck === "matched" ? ` Your website ${r.data.domain} links to this job board, which speeds up the review.` : r.data.domain ? ` We couldn’t find this job board on ${r.data.domain}. Linking to it from your careers page helps the review.` : ""}`,
+      );
       window.renderEmployerSettings(box, say);
     };
     wireRows($("ea-links"), () => window.renderEmployerSettings(box, say), say);

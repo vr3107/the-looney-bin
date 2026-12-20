@@ -70,6 +70,13 @@ export function ensureSchema(db) {
     // Recruiters: their company and whether their work email was confirmed.
     .then(() => db.prepare("ALTER TABLE users ADD COLUMN company TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
     .then(() => db.prepare("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))
+    // Company verification: the recruiter's company website (its base domain); the 6-digit code that
+    // comes with each confirmation link; and each connection's domain check and review reminder.
+    .then(() => db.prepare("ALTER TABLE users ADD COLUMN company_domain TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE email_tokens ADD COLUMN code_hash TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE email_tokens ADD COLUMN tries INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE employer_links ADD COLUMN domain_check TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE employer_links ADD COLUMN reminded_at INTEGER").run().catch(() => {}))
     .catch(async (e) => {
       schemaReady = null;
       // The tables already exist and only the set-up write failed (for example the database's
@@ -148,12 +155,26 @@ export async function getSessionUser(db, request) {
   const hash = await sha256Hex(token),
     q = (cols) => db.prepare(`SELECT u.id, u.email, u.name, u.role, u.rev, u.google_sub, ${cols}u.pw_hash IS NOT NULL AS has_password, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`).bind(hash, now()).first();
   // Before the account_type column exists (its set-up write may be pending), everyone is a job seeker.
-  const row = await q("u.account_type, u.company, u.email_verified, ").catch(() => q(""));
+  const row = await q("u.account_type, u.company, u.company_domain, u.email_verified, ").catch(() => q("u.account_type, u.company, u.email_verified, ")).catch(() => q(""));
   return row || null;
 }
-export const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, accountType: u.account_type === "recruiter" ? "recruiter" : "seeker", company: u.company || "", emailVerified: !!u.email_verified, hasPassword: !!u.has_password, google: !!u.google_sub });
+export const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, accountType: u.account_type === "recruiter" ? "recruiter" : "seeker", company: u.company || "", companyDomain: u.company_domain || "", emailVerified: !!u.email_verified, hasPassword: !!u.has_password, google: !!u.google_sub });
 // Personal email services: recruiters sign up with their company's email instead.
 const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|zohomail|yandex|tutanota|tuta|fastmail|hey|qq|163|126|rediffmail|inbox|hushmail|mailfence|duck|yopmail|mailinator|guerrillamail|10minutemail|tempmail|sharklasers)\.[a-z.]+$/i;
+// A web address's base domain: careers.acme.com → acme.com; www.acme.co.uk → acme.co.uk.
+export function baseDomain(hostOrUrl) {
+  let host = String(hostOrUrl || "").trim().toLowerCase();
+  try {
+    host = new URL(/^https?:\/\//.test(host) ? host : "https://" + host).hostname;
+  } catch {
+    return "";
+  }
+  host = host.replace(/^www\./, "").replace(/\.$/, "");
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return "";
+  const parts = host.split(".");
+  return parts.slice(/\.(co|com|org|net|ac|gov|edu|ltd|plc)\.[a-z]{2}$/.test(host) ? -3 : -2).join(".");
+}
+export const emailDomain = (email) => baseDomain(String(email).split("@")[1] || "");
 export const isWorkEmail = (email) => {
   const domain = String(email).split("@")[1] || "";
   return domain.includes(".") && !FREE_MAIL.test(domain);

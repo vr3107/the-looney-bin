@@ -60,7 +60,7 @@
       "afterbegin",
       applied
         ? `<span class="tag" data-easy-apply>✓ Applied with Easy Apply ${esc(new Date(job.appliedAt).toLocaleDateString())}</span>`
-        : `<button class="btn btn-primary" data-easy-apply title="Apply to ${esc(job.company)} from The Looney Bin">⚡ Easy Apply</button>`,
+        : `${job.easyApply.verified ? '<span class="ea-verified" title="The Looney Bin checked this employer: the recruiter confirmed a work email on the company’s domain, the jobs come from the company’s own hiring system, and the site owner approved it.">✓ Verified employer</span>' : ""}<button class="btn btn-primary" data-easy-apply title="Apply to ${esc(job.company)} from The Looney Bin">⚡ Easy Apply</button>`,
     );
     let b = actions.querySelector("button[data-easy-apply]");
     if (b) b.onclick = () => openEasyApply(id);
@@ -93,7 +93,7 @@
     let job = findJob(id);
     if (!job?.easyApply) return;
     let root = $("modalroot");
-    root.innerHTML = `<div class="modalback" onclick="if(event.target===this)closeModal()"><div class="modal ea-modal"><div class="modalhead"><div><div class="eyebrow">EASY APPLY</div><h2>${esc(job.title)}</h2><div class="sub">${esc(job.company)}</div></div><button class="x" onclick="closeModal()" aria-label="Close">×</button></div><div id="ea-body"><p class="help">Loading the application…</p></div></div></div>`;
+    root.innerHTML = `<div class="modalback" onclick="if(event.target===this)closeModal()"><div class="modal ea-modal"><div class="modalhead"><div><div class="eyebrow">EASY APPLY</div><h2>${esc(job.title)}</h2><div class="sub">${esc(job.company)}${job.easyApply.verified ? ' <span class="ea-verified">✓ Verified employer</span>' : ""}</div></div><button class="x" onclick="closeModal()" aria-label="Close">×</button></div><div id="ea-body"><p class="help">Loading the application…</p></div></div></div>`;
     let r = await fetch(`/api/easy-apply/form?link=${encodeURIComponent(job.easyApply.link)}&job=${encodeURIComponent(job.easyApply.job)}`, { credentials: "same-origin" }).catch(() => null),
       form = r ? await r.json().catch(() => ({})) : {};
     if (!r?.ok) return ($("ea-body").innerHTML = `<p class="help">${esc(errText(form))}</p>${job.url ? `<div class="modalactions"><a class="btn btn-primary" href="${esc(job.url)}" target="_blank" rel="noopener">Apply on their site ↗</a></div>` : ""}`);

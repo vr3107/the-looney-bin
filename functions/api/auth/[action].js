@@ -1,19 +1,30 @@
 // Account endpoints: /api/auth/{config,me,signup,signin,google,signout,password,delete}
-import { json, fail, readJson, now, uid, sha256Hex, hashPassword, verifyPassword, normEmail, validEmail, passwordProblem, cleanName, createSession, clearCookie, sessionToken, publicUser, rateOk, clientIp, getSetting, logEvent, randomToken, isWorkEmail } from "../../_lib/core.js";
+import { json, fail, readJson, now, uid, sha256Hex, hashPassword, verifyPassword, normEmail, validEmail, passwordProblem, cleanName, createSession, clearCookie, sessionToken, publicUser, rateOk, clientIp, getSetting, logEvent, randomToken, isWorkEmail, baseDomain, emailDomain } from "../../_lib/core.js";
 import { queueEmail } from "../../_lib/mail.js";
 
 // Recruiters: company name and a work email at that company, confirmed by a one-time link.
 const VERIFY_HOURS = 48;
+// Each email has a link and a 6-digit code (5 tries); sending again replaces both.
+const codeHash = (userId, code) => sha256Hex(`code|${userId}|${code}`);
 async function sendVerification(db, env, request, user) {
   const token = randomToken(32),
+    code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0"),
     t = now();
   await db.batch([
     db.prepare("DELETE FROM email_tokens WHERE user_id = ? OR expires_at < ?").bind(user.id, t),
-    db.prepare("INSERT INTO email_tokens (token_hash, user_id, email, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256Hex(token), user.id, user.email, t + VERIFY_HOURS * 3600),
+    db.prepare("INSERT INTO email_tokens (token_hash, user_id, email, expires_at, code_hash) VALUES (?, ?, ?, ?, ?)").bind(await sha256Hex(token), user.id, user.email, t + VERIFY_HOURS * 3600, await codeHash(user.id, code)),
   ]);
-  await queueEmail(db, env, "verify", user.email, { link: `${new URL(request.url).origin}/api/auth/verify?token=${token}`, name: user.name, company: user.company || "", hours: VERIFY_HOURS });
+  await queueEmail(db, env, "verify", user.email, { link: `${new URL(request.url).origin}/api/auth/verify?token=${token}`, code, name: user.name, company: user.company || "", hours: VERIFY_HOURS });
 }
-const recruiterProblem = (email, company) => (!company || company.length < 2 ? fail("company_required") : !isWorkEmail(email) ? fail("work_email_required") : null);
+// Recruiters: company name, company website, and a work email on that website's domain.
+function recruiterProblem(email, company, website) {
+  if (!company || company.length < 2) return { error: fail("company_required") };
+  const domain = baseDomain(website);
+  if (!domain) return { error: fail("website_required") };
+  if (!isWorkEmail(email)) return { error: fail("work_email_required") };
+  if (emailDomain(email) !== domain) return { error: fail("domain_mismatch", 400, { domain }) };
+  return { domain };
+}
 
 const normInvite = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 async function signupMode(db) {
@@ -62,14 +73,16 @@ async function signup({ request, env }) {
   if (await db.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) return fail("email_taken", 409);
   const type = accountTypeFor(mode, g, body.accountType),
     company = type === "recruiter" ? cleanName(body.company) : "";
+  let domain = "";
   if (type === "recruiter") {
-    const bad = recruiterProblem(email, company);
-    if (bad) return bad;
+    const check = recruiterProblem(email, company, body.website);
+    if (check.error) return check.error;
+    domain = check.domain;
   }
   if (g.hash && !(await useInvite(db, g.hash))) return fail("invite_invalid", 403);
-  const user = { id: uid(), email, name, company, role: mode === "first" ? "owner" : "user", account_type: type, ...(await hashPassword(body.password)) };
+  const user = { id: uid(), email, name, company, company_domain: domain, role: mode === "first" ? "owner" : "user", account_type: type, ...(await hashPassword(body.password)) };
   try {
-    await db.prepare("INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, role, account_type, company, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, user.role, user.account_type, company, now()).run();
+    await db.prepare("INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, role, account_type, company, company_domain, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, user.role, user.account_type, company, domain, now()).run();
   } catch {
     return fail("email_taken", 409);
   }
@@ -134,14 +147,16 @@ async function google({ request, env }) {
     if (g.error) return g.error;
     const type = accountTypeFor(mode, g, body.accountType),
       company = type === "recruiter" ? cleanName(body.company) : "";
+    let domain = "";
     if (type === "recruiter") {
-      const bad = recruiterProblem(email, company);
-      if (bad) return bad;
+      const check = recruiterProblem(email, company, body.website);
+      if (check.error) return check.error;
+      domain = check.domain;
     }
     if (g.hash && !(await useInvite(db, g.hash))) return fail("invite_invalid", 403);
     // Google has already confirmed this email address.
-    user = { id: uid(), email, name: cleanName(claims.name) || email.split("@")[0], role: mode === "first" ? "owner" : "user", account_type: type, company, email_verified: type === "recruiter" ? 1 : 0 };
-    await db.prepare("INSERT INTO users (id, email, name, google_sub, role, account_type, company, email_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, user.name, claims.sub, user.role, user.account_type, company, user.email_verified, now()).run();
+    user = { id: uid(), email, name: cleanName(claims.name) || email.split("@")[0], role: mode === "first" ? "owner" : "user", account_type: type, company, company_domain: domain, email_verified: type === "recruiter" ? 1 : 0 };
+    await db.prepare("INSERT INTO users (id, email, name, google_sub, role, account_type, company, company_domain, email_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, user.name, claims.sub, user.role, user.account_type, company, domain, user.email_verified, now()).run();
     await logEvent(db, request, user.id, "account_created");
   }
   if (user.disabled) return fail("account_suspended", 403);
@@ -179,6 +194,30 @@ async function signoutOthers({ request, env, data }) {
   const r = await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(data.user.id, data.user.token_hash).run();
   await logEvent(env.DB, request, data.user.id, "signed_out_other_devices");
   return json({ ok: true, removed: r.meta.changes });
+}
+
+// The 6-digit code from the email, typed into the recruiter workspace.
+async function verifyCode({ request, env, data }) {
+  const db = env.DB,
+    u = data.user,
+    { body, error } = await readJson(request, 1000);
+  if (error) return error;
+  if (u.account_type !== "recruiter" || u.email_verified) return json({ ok: true, verified: !!u.email_verified });
+  if (!(await rateOk(db, "verify-code:" + u.id, 20, 3600))) return fail("rate_limited", 429);
+  const code = String(body.code || "").replace(/\D/g, ""),
+    row = await db.prepare("SELECT token_hash, email, code_hash, tries, expires_at FROM email_tokens WHERE user_id = ?").bind(u.id).first();
+  if (!row || row.expires_at < now() || !row.code_hash) return fail("code_expired");
+  if (code.length !== 6 || (await codeHash(u.id, code)) !== row.code_hash) {
+    // Five wrong tries use the code up; a new email is needed.
+    if (row.tries + 1 >= 5) await db.prepare("DELETE FROM email_tokens WHERE token_hash = ?").bind(row.token_hash).run();
+    else await db.prepare("UPDATE email_tokens SET tries = tries + 1 WHERE token_hash = ?").bind(row.token_hash).run();
+    return fail(row.tries + 1 >= 5 ? "code_expired" : "code_wrong", 400, { left: Math.max(0, 4 - row.tries) });
+  }
+  const r = await db.prepare("UPDATE users SET email_verified = 1 WHERE id = ? AND email = ?").bind(u.id, row.email).run();
+  await db.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(u.id).run();
+  if (!r.meta.changes) return fail("code_expired");
+  await logEvent(db, request, u.id, "email_verified");
+  return json({ ok: true, verified: true });
 }
 
 async function verifyResend({ request, env, data }) {
@@ -245,12 +284,15 @@ export async function onRequestGet({ params, env, data, request }) {
     if (!row || row.expires_at < t) return to("verify=expired");
     // Only if the account still has the address the link was sent to.
     const r = await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ? AND email = ?").bind(row.user_id, row.email).run();
-    if (r.meta.changes) await logEvent(env.DB, request, row.user_id, "email_verified");
+    if (r.meta.changes) {
+      await env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(row.user_id).run();
+      await logEvent(env.DB, request, row.user_id, "email_verified");
+    }
     return to(r.meta.changes ? "verified=1" : "verify=expired");
   }
   return fail("not_found", 404);
 }
 export async function onRequestPost(context) {
-  const handler = { signup, signin, google, signout, password, profile, delete: remove, "signout-others": signoutOthers, "verify-resend": verifyResend }[context.params.action];
+  const handler = { signup, signin, google, signout, password, profile, delete: remove, "signout-others": signoutOthers, "verify-resend": verifyResend, "verify-code": verifyCode }[context.params.action];
   return handler ? handler(context) : fail("not_found", 404);
 }

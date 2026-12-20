@@ -7,6 +7,7 @@
 // waits for the site owner's approval before its jobs show, so no one can collect applicants'
 // resumes through a made-up company.
 import { now } from "./core.js";
+import { detectAts } from "../api/detect-careers.js";
 
 export const PROVIDERS = {
   greenhouse: { name: "Greenhouse", boardLabel: "Job board token", boardHelp: "The part after boards.greenhouse.io/ in your careers page address" },
@@ -65,6 +66,32 @@ const text = (html) =>
     .trim()
     .slice(0, 12000);
 
+// Company check: does the company's own website (its domain from the recruiter's sign-up) link to
+// this job board? Looks at the home page and the usual careers addresses, plus the address the
+// recruiter pasted when it's on that domain.
+export async function boardOnDomain(domain, provider, board, pasted = "") {
+  if (!domain) return false;
+  const pages = [pasted, `https://${domain}`, `https://${domain}/careers`, `https://careers.${domain}`, `https://${domain}/jobs`, `https://jobs.${domain}`, `https://www.${domain}/careers`];
+  for (const p of pages) {
+    let u;
+    try {
+      u = new URL(p);
+    } catch {
+      continue;
+    }
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== domain && !host.endsWith("." + domain)) continue;
+    try {
+      const found = await detectAts(u);
+      if (found?.ats === provider && String(found.slug).toLowerCase() === board.toLowerCase()) return true;
+    } catch {}
+  }
+  return false;
+}
+// Shown to job seekers as "Verified employer": approved by the site owner, the recruiter's work
+// email confirmed, and the board found on the company's own website (or checked by the owner).
+export const linkVerified = (l) => l.status === "approved" && (l.domain_check === "owner_verified" || (l.domain_check === "matched" && !!l.owner_verified));
+
 // The company name and open jobs on a board, for the connect form.
 export async function boardInfo(provider, board) {
   const jobs = await boardJobs({ id: "check", provider, board, company: "" });
@@ -87,7 +114,7 @@ export async function boardJobs(link) {
       location: j.location?.name || "Not specified",
       url: j.absolute_url,
       description: text(j.content),
-      tags: ["Easy Apply"],
+      tags: [],
       published: j.first_published || j.updated_at || "",
       easyApply: { link: link.id, job: String(j.id), provider: "greenhouse" },
     }));
@@ -103,7 +130,7 @@ export async function boardJobs(link) {
       location: [j.categories?.location, j.workplaceType === "remote" ? "Remote" : ""].filter(Boolean).join(" · ") || "Not specified",
       url: j.hostedUrl,
       description: [j.descriptionPlain, ...(j.lists || []).map((l) => `${l.text}\n${text(l.content)}`), j.additionalPlain].filter(Boolean).join("\n\n").slice(0, 12000),
-      tags: ["Easy Apply", j.categories?.commitment, j.categories?.team].filter(Boolean),
+      tags: [j.categories?.commitment, j.categories?.team].filter(Boolean),
       published: j.createdAt ? new Date(j.createdAt).toISOString() : "",
       easyApply: { link: link.id, job: String(j.id), provider: "lever" },
     }));
@@ -208,6 +235,8 @@ export async function submitApplication(link, key, jobId, form, resume, ip) {
 }
 
 export const linkPublic = (l, { admin = false, mine = false } = {}) => ({
+  domainCheck: mine || admin ? l.domain_check || "" : undefined,
+  verified: linkVerified(l),
   id: l.id,
   provider: l.provider,
   providerName: PROVIDERS[l.provider]?.name || l.provider,
@@ -221,6 +250,7 @@ export const linkPublic = (l, { admin = false, mine = false } = {}) => ({
   ownerEmail: admin ? l.owner_email : undefined,
   ownerCompany: admin ? l.owner_company || "" : undefined,
   ownerVerified: admin ? !!l.owner_verified : undefined,
+  ownerDomain: mine || admin ? l.owner_domain || "" : undefined,
   contact: mine || admin ? l.contact || "" : undefined,
 });
 export const stamp = now;

@@ -282,11 +282,39 @@ function verifyHtml(m) {
       <h1 style="font-size:22px;margin:0 0 10px">Confirm your work email</h1>
       <p style="font-size:15px;line-height:1.55;color:#4a524a">Hi ${esc(m.name || "there")}, confirm that this is your work email${m.company ? ` at ${esc(m.company)}` : ""} to finish setting up your recruiter account. You can then connect your company's jobs to Easy Apply.</p>
       <a href="${esc(m.link)}" style="display:inline-block;background:#2b3f5c;color:#fff;text-decoration:none;border-radius:10px;padding:12px 20px;font-weight:700;margin:8px 0">Confirm my email</a>
-      <p style="font-size:13px;color:#80877f;margin-top:14px">The link works once and expires in ${esc(String(m.hours || 48))} hours.</p>
+      ${m.code ? `<p style="font-size:15px;color:#4a524a;margin:14px 0 4px">Or enter this code in your recruiter workspace:</p><div style="font:700 28px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:6px;color:#202720;background:#f2f4f7;border-radius:10px;padding:12px 16px;display:inline-block">${esc(m.code)}</div>` : ""}
+      <p style="font-size:13px;color:#80877f;margin-top:14px">The link and code work once and expire in ${esc(String(m.hours || 48))} hours.</p>
     </div>
     <p style="font-size:12px;color:#80877f;margin-top:14px">If you didn't create a recruiter account on The Looney Bin, ignore this email and nothing will happen.</p>
   </div></body></html>`;
 }
+// To the site owner: a new company connection to review (and a reminder after 24 hours).
+const CHECK_TEXT = {
+  matched: "✓ Their company website links to this job board.",
+  not_found: "⚠ This job board wasn't found on their company website. Check it before approving.",
+  no_domain: "⚠ The recruiter's account has no company website on record.",
+  owner_verified: "✓ Checked by you.",
+};
+function reviewHtml(m) {
+  const rows = [
+    ["Company", m.company],
+    ["Job board", `${m.provider} · ${m.board}`],
+    ["Recruiter", `${m.recruiter}${m.recruiterCompany ? " (" + m.recruiterCompany + ")" : ""}`],
+    ["Company website", m.domain || "not given"],
+  ];
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · ADMIN</div>
+    <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+      <h1 style="font-size:21px;margin:0 0 10px">${m.reminder ? "Still waiting: " : "New company to review: "}${esc(m.company)}</h1>
+      <p style="font-size:15px;color:#4a524a">${m.reminder ? "This company has waited over 24 hours. Recruiters are told reviews take 24–48 hours." : "A recruiter connected a company to Easy Apply. Please review it within 24–48 hours."}</p>
+      <table style="font-size:14px;border-collapse:collapse;margin:8px 0">${rows.map(([k, v]) => `<tr><td style="color:#80877f;padding:3px 14px 3px 0">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
+      <p style="font-size:14px;margin:10px 0">${esc(CHECK_TEXT[m.check] || "")}</p>
+      <a href="${esc(m.site || SITE)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:10px;padding:11px 18px;font-weight:700">Review in Admin › People and invites</a>
+    </div>
+  </div></body></html>`;
+}
+const reviewText = (m) => `${m.reminder ? "Still waiting (over 24 hours): " : "New company to review: "}${m.company}\n\nJob board: ${m.provider} · ${m.board}\nRecruiter: ${m.recruiter}${m.recruiterCompany ? " (" + m.recruiterCompany + ")" : ""}\nCompany website: ${m.domain || "not given"}\n${CHECK_TEXT[m.check] || ""}\n\nReview it in Admin › People and invites: ${m.site || SITE}`;
 async function sendOutbox(items) {
   const sent = [],
     failed = [];
@@ -295,7 +323,8 @@ async function sendOutbox(items) {
     if (m.kind === "invite") {
       const what = m.recruiter ? "connect your company to The Looney Bin Easy Apply" : "join The Looney Bin";
       ok = await deliver(m.to, `${m.from} invited you to The Looney Bin`, inviteHtml(m), `${m.from} invited you to ${what}.\n\nCreate your account: ${m.link}\n\nOr go to ${SITE}/signup and enter this invite code: ${m.code}`);
-    } else if (m.kind === "verify") ok = await deliver(m.to, "Confirm your work email for The Looney Bin", verifyHtml(m), `Confirm your work email${m.company ? " at " + m.company : ""} for your recruiter account on The Looney Bin:\n\n${m.link}\n\nThe link works once and expires in ${m.hours || 48} hours. If you didn't sign up, ignore this email.`);
+    } else if (m.kind === "verify") ok = await deliver(m.to, `${m.code ? m.code + " is your" : "Confirm your"} work email code for The Looney Bin`, verifyHtml(m), `Confirm your work email${m.company ? " at " + m.company : ""} for your recruiter account on The Looney Bin:\n\n${m.link}\n\n${m.code ? "Or enter this code in your recruiter workspace: " + m.code + "\n\n" : ""}The link and code work once and expire in ${m.hours || 48} hours. If you didn't sign up, ignore this email.`);
+    else if (m.kind === "review") ok = await deliver(m.to, `${m.reminder ? "Reminder: " : ""}${m.company} is waiting for Easy Apply approval`, reviewHtml(m), reviewText(m));
     else continue;
     (ok ? sent : failed).push(m.id);
   }

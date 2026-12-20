@@ -36,7 +36,22 @@
     }
     card.hidden = false;
     card.className = "rw-card rw-warn";
-    card.innerHTML = `<h2>Confirm your work email</h2><p>${q.get("verify") === "expired" ? "That link has expired or was already used. " : ""}We sent a link to <b>${esc(user.email)}</b>. Open it to confirm this is your email${user.company ? ` at ${esc(user.company)}` : ""}. Then you can connect your company.</p><p class="help">It can take a few minutes to arrive. Check your spam folder too.</p><div class="lb-row"><button class="btn btn-sm" id="rw-resend">Send the link again</button><span class="help" id="rw-resend-status" role="status"></span></div>`;
+    card.innerHTML = `<h2>Confirm your work email</h2><p>${q.get("verify") === "expired" ? "That link has expired or was already used. " : ""}We sent a link to <b>${esc(user.email)}</b>. Open it to confirm this is your email${user.company ? ` at ${esc(user.company)}` : ""}. Then you can connect your company.</p><form class="lb-row rw-code" id="rw-code-form"><label for="rw-code">Or enter the 6-digit code from the email</label><input id="rw-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" pattern="[0-9 ]*"><button class="btn btn-sm btn-primary">Confirm</button></form>
+<p class="help">It can take a few minutes to arrive. Check your spam folder too.</p><div class="lb-row"><button class="btn btn-sm" id="rw-resend">Send a new email</button><span class="help" id="rw-resend-status" role="status"></span></div>`;
+    $("rw-code-form").onsubmit = async (e) => {
+      e.preventDefault();
+      let code = $("rw-code").value.replace(/\D/g, "");
+      if (code.length !== 6) return ($("rw-resend-status").textContent = "Enter all 6 digits.");
+      let r = await api("/api/auth/verify-code", "POST", { code });
+      if (r.ok && r.data.verified) {
+        user.emailVerified = true;
+        localStorage.setItem(LB_USER_KEY, JSON.stringify(user));
+        history.replaceState(null, "", "/recruiter?verified=1");
+        return refresh();
+      }
+      $("rw-resend-status").textContent =
+        r.data.error === "code_wrong" ? `That code isn’t right. ${r.data.left} tr${r.data.left === 1 ? "y" : "ies"} left.` : r.data.error === "code_expired" ? "That code has expired or was used up. Send a new email." : r.data.error === "rate_limited" ? "Too many tries. Wait a while and try again." : "Couldn’t check the code. Try again.";
+    };
     $("rw-resend").onclick = async () => {
       $("rw-resend").disabled = true;
       let r = await api("/api/auth/verify-resend", "POST", {});

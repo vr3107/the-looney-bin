@@ -6,7 +6,7 @@
 // The application is sent only when the person presses Submit in the app; nothing applies on its
 // own. Up to 25 applications a day per person, and one per job.
 import { json, fail, rateOk, now, clientIp, normEmail, validEmail } from "../../_lib/core.js";
-import { boardJobs, applicationForm, submitApplication, openKey } from "../../_lib/employers.js";
+import { boardJobs, applicationForm, submitApplication, openKey, linkVerified } from "../../_lib/employers.js";
 
 const DAILY = 25;
 const MAX_RESUME = 5 * 1024 * 1024;
@@ -20,7 +20,7 @@ async function approved(db, id) {
 export async function onRequestGet({ request, env, params }) {
   const url = new URL(request.url);
   if (params.action === "jobs") {
-    const { results } = await env.DB.prepare("SELECT id, provider, board, company FROM employer_links WHERE status = 'approved' ORDER BY approved_at LIMIT 25").all();
+    const { results } = await env.DB.prepare("SELECT l.id, l.provider, l.board, l.company, l.status, l.domain_check, u.email_verified AS owner_verified FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id WHERE l.status = 'approved' ORDER BY l.approved_at LIMIT 25").all();
     const lists = await Promise.allSettled(
       results.map(async (l) => {
         const hit = cache.get(l.id);
@@ -30,7 +30,11 @@ export async function onRequestGet({ request, env, params }) {
         return jobs;
       }),
     );
-    return json({ jobs: lists.flatMap((r) => (r.status === "fulfilled" ? r.value : [])), companies: results.map((l) => l.company) });
+    const verified = new Set(results.filter(linkVerified).map((l) => l.id));
+    return json({
+      jobs: lists.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).map((j) => (verified.has(j.easyApply.link) ? { ...j, verifiedEmployer: true, easyApply: { ...j.easyApply, verified: true } } : j)),
+      companies: results.map((l) => l.company),
+    });
   }
   if (params.action === "form") {
     const link = await approved(env.DB, url.searchParams.get("link"));
