@@ -301,9 +301,16 @@ function atsResumeYears(text) {
   else text = String(text);
   let now = new Date().getFullYear() + new Date().getMonth() / 12,
     spans = [];
-  for (let m of String(text).matchAll(/\b((?:19|20)\d{2})\s*(?:[-–—]|to)\s*((?:19|20)\d{2}|present|current|now|today)\b/gi)) {
-    let a = Number(m[1]),
-      b = /\d/.test(m[2]) ? Number(m[2]) + 0.5 : now;
+  // "2019 – 2024", "Jan 2021 – Present", "Jun 2021 - Mar 2023", "06/2021 – 03/2023", "March 2020 to Current".
+  // Months make it precise; a year alone counts from January (start) or mid-year (end).
+  const MON = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec",
+    monthOf = (w) => (w ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(w.slice(0, 3).toLowerCase()) / 3 + 1 : 0),
+    range = new RegExp(`(?:\\b(${MON})[a-z]*\\.?,?\\s*|\\b(\\d{1,2})\\s*[/.-]\\s*)?\\b((?:19|20)\\d{2})\\s*(?:[-–—]|to|until|through)\\s*(?:(${MON})[a-z]*\\.?,?\\s*|(\\d{1,2})\\s*[/.-]\\s*)?((?:19|20)\\d{2}|present|current|now|today|date)\\b`, "gi");
+  for (let m of String(text).matchAll(range)) {
+    let m1 = monthOf(m[1]) || (Number(m[2]) >= 1 && Number(m[2]) <= 12 ? Number(m[2]) : 0),
+      m2 = monthOf(m[4]) || (Number(m[5]) >= 1 && Number(m[5]) <= 12 ? Number(m[5]) : 0),
+      a = Number(m[3]) + (m1 ? (m1 - 1) / 12 : 0),
+      b = /\d/.test(m[6]) ? Number(m[6]) + (m2 ? m2 / 12 : 0.5) : now;
     if (b >= a && b - a < 45) spans.push([a, b]);
   }
   spans.sort((x, y) => x[0] - y[0]);

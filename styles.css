@@ -3461,3 +3461,4 @@ b.bad { color: #9b2c1d; }
 .ai2-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
 .ai2-table th, .ai2-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #eef1ec; }
 .ai2 .m-chip:not(.m-good):not(.m-weak):not(.m-miss) { background: #f3f5f1; border-color: #e3e7e1; }
+.ai2-near { font-size: 12px; color: #6b746b; margin-top: 8px; } .ai2-near ul { margin: 4px 0 0; padding-left: 18px; }

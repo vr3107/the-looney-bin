@@ -32,13 +32,14 @@ export default {
     }
     const lines = resume_profile?.evidence_lines || [];
     let semantic = [],
+      near = [],
       cached = 0;
     if (reqs.length && lines.length) {
       const rq = reqs.slice(0, 25),
         a = await ctx.tools.embed(rq.map((r) => QUERY + r.skill), "public"),
         e = await ctx.tools.embed(lines, "user");
       cached = a.cached + e.cached;
-      semantic = rq
+      const scored = rq
         .map((r, i) => {
           let best = -1,
             at = -1;
@@ -48,8 +49,10 @@ export default {
           });
           return { requirement: r.skill, must_have: r.must, posting_quote: r.quote || null, evidence: lines[at], similarity: Math.round(best * 100) / 100 };
         })
-        .filter((m) => m.similarity >= min)
         .sort((x, y) => y.similarity - x.similarity);
+      semantic = scored.filter((m) => m.similarity >= min);
+      // The closest pairs below the bar: for tuning AI_SEMANTIC_MIN (shown to admins only).
+      near = scored.filter((m) => m.similarity < min).slice(0, 5);
     }
     const related = new Set(semantic.map((m) => m.requirement.toLowerCase()));
     const missingMust = [...new Set([...(job_profile?.must_have || []).map((m) => m.skill), ...b.parts.skills.missingRequired])].filter((s) => !matched.has(s.toLowerCase()) && !related.has(s.toLowerCase()));
@@ -59,7 +62,7 @@ export default {
       missingMust.length ? `Must-haves with no evidence: ${missingMust.slice(0, 6).join(", ")}.` : "Every must-have has some evidence.",
     ].join(" ");
     return {
-      output: { score: b.score, parts: Object.fromEntries(Object.entries(b.parts).map(([k, v]) => [k, { pct: v.pct ?? null }])), weights: b.weights, penalty: b.penalty, matched_skills: b.parts.skills.matched, semantic, missing_must_haves: missingMust, explanation, threshold: min },
+      output: { score: b.score, parts: Object.fromEntries(Object.entries(b.parts).map(([k, v]) => [k, { pct: v.pct ?? null }])), weights: b.weights, penalty: b.penalty, matched_skills: b.parts.skills.matched, semantic, near_misses: near, missing_must_haves: missingMust, explanation, threshold: min },
       checks: { claims: semantic.length, dropped: 0, reasons: [], embeddings_cached: cached },
     };
   },
