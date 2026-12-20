@@ -135,7 +135,10 @@ async function password({ request, env, data }) {
   if (problem) return fail("password_weak", 400, { message: problem });
   const h = await hashPassword(body.next);
   // Changing the password signs out every other device.
-  await db.batch([db.prepare("UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?").bind(h.pw_hash, h.pw_salt, h.pw_iter, user.id), db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, data.user.token_hash)]);
+  await db.batch([db.prepare("UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?").bind(h.pw_hash, h.pw_salt, h.pw_iter, user.id), db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(user.id, data.user.token_hash),
+    // A new password also ends every connected app's access; they can be connected again.
+    db.prepare("DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)").bind(user.id),
+  ]);
   await logEvent(db, request, user.id, "password_changed");
   return json({ ok: true });
 }
@@ -164,7 +167,17 @@ async function remove({ request, env, data }) {
   if (body.confirm !== "DELETE") return fail("confirm_required");
   if (user.pw_hash && !(await verifyPassword(String(body.password || "").slice(0, 200), user))) return fail("credentials_invalid", 401);
   if (user.role === "owner" && (await db.prepare("SELECT COUNT(*) AS n FROM users").first()).n > 1) return fail("owner_cannot_delete", 409);
-  await db.batch(["docs", "files", "sessions", "usage", "events"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)).concat(db.prepare("DELETE FROM users WHERE id = ?").bind(user.id)));
+  await db.batch(
+    [
+      // Connected apps: their tokens and codes, then the connections.
+      db.prepare("DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)").bind(user.id),
+      db.prepare("DELETE FROM oauth_codes WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)").bind(user.id),
+      // Job alerts and what they found.
+      db.prepare("DELETE FROM alert_seen WHERE alert_id IN (SELECT id FROM job_alerts WHERE user_id = ?)").bind(user.id),
+    ]
+      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
+      .concat(db.prepare("DELETE FROM users WHERE id = ?").bind(user.id)),
+  );
   return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
 }
 

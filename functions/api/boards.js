@@ -222,6 +222,10 @@ export async function onRequestPost({ request, env }) {
   const miles = body.radius ?? null;
   if (miles !== null && !(typeof miles === "number" && Number.isInteger(miles) && miles >= 0 && miles <= 100)) return json({ error: "invalid_radius" }, 400);
   const place = miles !== null && location ? { radius: miles, long: String(body.locationLong || location).slice(0, 120) } : null;
+  return json(await searchBoards(env, { query, location, place }));
+}
+// Every board that needs a server. Also used by the MCP server (functions/mcp.js).
+export async function searchBoards(env, { query = "", location = "", place = null }) {
   const names = ["Himalayas", "Working Nomads", "Jooble", "Google Jobs", "USAJOBS", "Adzuna"];
   // Himalayas and Working Nomads list remote jobs only, which a place search leaves out.
   const results = await Promise.allSettled([place ? null : himalayas(), place ? null : workingNomads(), jooble(env, query, location, place), googleJobs(env, query, location, place), usajobs(env, query, location, place), adzuna(env, query, location, place)]);
@@ -234,5 +238,5 @@ export async function onRequestPost({ request, env }) {
       counts[names[i]] = r.value.length;
     } else if (r.status === "rejected") errors[names[i]] = String(r.reason?.message || r.reason).slice(0, 120);
   });
-  return json({ jobs, counts, errors, configured: { Jooble: !!env.JOOBLE_API_KEY, "Google Jobs": !!env.SERPAPI_API_KEY, USAJOBS: !!(env.USAJOBS_API_KEY && env.USAJOBS_EMAIL), Adzuna: !!(env.ADZUNA_APP_ID && env.ADZUNA_APP_KEY) } });
+  return { jobs, counts, errors, configured: { Jooble: !!env.JOOBLE_API_KEY, "Google Jobs": !!env.SERPAPI_API_KEY, USAJOBS: !!(env.USAJOBS_API_KEY && env.USAJOBS_EMAIL), Adzuna: !!(env.ADZUNA_APP_ID && env.ADZUNA_APP_KEY) } };
 }

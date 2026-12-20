@@ -36,6 +36,15 @@ const SCHEMA = [
   // Emails waiting for the scheduled job to send (invites). A row is deleted once sent.
   `CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, kind TEXT NOT NULL, to_email TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS usage (user_id TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, day, kind))`,
+  // Connected apps (MCP over OAuth 2.1, functions/_lib/oauth.js). Apps that registered themselves
+  // (or whose client ID is the address of their metadata document), the access each person allowed,
+  // one-time sign-in codes, and access/refresh tokens. Only hashes of codes, secrets and tokens are kept.
+  `CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL, secret_hash TEXT, created_at INTEGER NOT NULL, fetched_at INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS oauth_grants (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, client_id TEXT NOT NULL, client_name TEXT NOT NULL DEFAULT '', redirect_host TEXT NOT NULL DEFAULT '', scope TEXT NOT NULL, created_at INTEGER NOT NULL, last_used INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants (user_id)`,
+  `CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, grant_id TEXT NOT NULL, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, grant_id TEXT NOT NULL, scope TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens (grant_id)`,
 ];
 let schemaReady;
 // Creates the tables on first use, so no manual database setup is needed.

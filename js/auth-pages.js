@@ -50,7 +50,9 @@
       localStorage.setItem("lb.anon.imported", user.id);
       localStorage.setItem("lb.import.files", user.id);
     }
-    location.replace("/");
+    // Back to an app's "Allow access" screen if sign-in started there (this site's own page only).
+    let next = new URLSearchParams(location.search).get("next") || "";
+    location.replace(/^\/oauth\/authorize\?[^\\\s]*$/.test(next) && !next.startsWith("//") ? next : "/");
   }
 
   let me = await lbApi("/api/auth/me").catch(() => null);

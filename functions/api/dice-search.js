@@ -176,7 +176,17 @@ export async function onRequestPost({ request }) {
   }
 
   try {
-    const filters = diceFilters(location, body?.postedHours, miles);
+    return json(await diceSearch({ roleQueries, location, postedHours: body?.postedHours, radius: miles }));
+  } catch (error) {
+    // e.g. "Job search failed: DSP login did not return an access token" — a problem on Dice's side.
+    return json({ error: "dice_temporarily_unavailable", detail: String(error?.message || "").slice(0, 200) }, 502);
+  }
+}
+// Searches Dice for up to 5 role keywords (3 pages each). Also used by the MCP server (functions/mcp.js).
+export async function diceSearch({ roleQueries, location = "", postedHours = null, radius = null }) {
+  roleQueries = [...new Set((roleQueries || []).map((r) => String(r).trim()).filter(Boolean))].slice(0, MAX_KEYWORDS);
+  {
+    const filters = diceFilters(location, postedHours, radius);
     // Dice's service sometimes refuses the first connection; one retry usually gets through.
     const connection = await initializeDice().catch(() => new Promise((ok) => setTimeout(ok, 800)).then(initializeDice));
     let requestId = 2;
@@ -210,9 +220,6 @@ export async function onRequestPost({ request }) {
     const jobs = successful.flatMap((result) => result.data || []);
     // How many postings Dice has for the search in all (the first page of each role carries the total).
     const resultCount = fulfilled.reduce((total, pages) => total + Number(pages[0]?.metadata?.total ?? pages[0]?.meta?.totalResults ?? pages[0]?.metadata?.totalResults ?? pages.reduce((n, page) => n + page.data.length, 0)), 0);
-    return json({ jobs, resultCount });
-  } catch (error) {
-    // e.g. "Job search failed: DSP login did not return an access token" — a problem on Dice's side.
-    return json({ error: "dice_temporarily_unavailable", detail: String(error?.message || "").slice(0, 200) }, 502);
+    return { jobs, resultCount };
   }
 }

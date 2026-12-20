@@ -132,6 +132,7 @@ Other data builders (run by hand when the data needs a refresh):
 | Search | `job-search.js`, `company-jobs.js`, `job-index.js`, `search-relevance.js`, `geo-search.js`, `place-search.js`, `location-matching.js` | `api/boards.js`, `api/dice-search.js`, `api/workday.js`, `api/detect-careers.js` |
 | Job cards and window | `job-cards.js`, `job-details.js`, `job-resume-tools.js`, `save-button.js`, `add-job-link.js` | `api/job-from-link.js` |
 | Resumes | `resume-library.js`, `profile-resumes.js`, `resume-analysis.js`, `resume-matching.js`, `resume-formats.js`, `docx-export.js`, `resume-readers.js` | `api/files/[id].js` |
+| Connected apps (MCP) | `account-sync.js` (Connected apps in Account settings), `auth-pages.js` (sign-in returns to the consent page) | `mcp.js`, `oauth/authorize.js`, `oauth/token.js`, `oauth/register.js`, `oauth/revoke.js`, `.well-known/*`, `api/connections.js`, `_lib/oauth.js`, `_lib/mcp-tools.js`, `_lib/match-core.generated.js` |
 | Scoring and tailoring | `ats-score.js`, `ai-tailoring.js`, `tailor-studio.js`, `tailored-resume-editor.js`, `tailoring-controls.js`, `cover-letter.js` | `api/tailor.js` |
 | Tracking | `application-history.js`, `app-core.js` | |
 | Accounts | `auth-pages.js`, `account-boot.js`, `account-store.js`, `account-sync.js` | `api/_middleware.js`, `api/auth/[action].js`, `api/admin/[action].js`, `api/state.js`, `_lib/core.js`, `_lib/net.js` |

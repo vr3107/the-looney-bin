@@ -333,8 +333,9 @@ ${
 <div class="lb-list">${admin.invites.length ? admin.invites.map((i) => `<div><span><b>${esc(i.label || "Invite")}</b> · used ${i.uses} of ${i.max_uses} · expires ${when(i.expires_at)}</span><button class="btn btn-sm" data-revoke="${esc(i.id)}">Revoke</button></div>`).join("") : '<p class="help">No invites yet.</p>'}</div></div>
 <div class="lb-sec"><h3>People with accounts · <span id="lb-people-total">${admin.total ?? admin.users.length}</span></h3><div class="lb-row"><input id="lb-people-q" type="search" placeholder="Find by name or email" maxlength="100" aria-label="Find people by name or email"></div><div class="lb-list" id="lb-people">${admin.users.map(personRow).join("")}</div><div class="lb-row"><button class="btn btn-sm" id="lb-people-more"${admin.nextOffset == null ? " hidden" : ""}>Show more</button><span class="help" id="lb-people-shown"></span></div><p class="help">As admin you manage who has access. You can’t see other people’s resumes, jobs or files.</p></div>`
     : `<div class="lb-sec"><h3>Your name</h3><div class="lb-row"><input id="lb-name" value="${esc(user.name)}" maxlength="80" autocomplete="name"><button class="btn btn-sm" id="lb-name-save">Save</button></div></div>
-<div class="lb-sec"><h3>${user.hasPassword ? "Change password" : "Set a password"}</h3>${user.hasPassword ? '<input id="lb-pw-cur" type="password" placeholder="Current password" autocomplete="current-password">' : ""}<input id="lb-pw-new" type="password" placeholder="New password (at least 10 characters)" autocomplete="new-password"><div class="lb-row"><button class="btn btn-sm" id="lb-pw-save">Update password</button><span class="help">Other devices will be signed out.</span></div></div>
+<div class="lb-sec"><h3>${user.hasPassword ? "Change password" : "Set a password"}</h3>${user.hasPassword ? '<input id="lb-pw-cur" type="password" placeholder="Current password" autocomplete="current-password">' : ""}<input id="lb-pw-new" type="password" placeholder="New password (at least 10 characters)" autocomplete="new-password"><div class="lb-row"><button class="btn btn-sm" id="lb-pw-save">Update password</button><span class="help">Other devices will be signed out, and connected apps will need to connect again.</span></div></div>
 <div class="lb-sec"><h3>Sign-in activity</h3><div id="lb-activity" class="lb-list lb-activity"><p class="help">Loading…</p></div><div class="lb-row"><button class="btn btn-sm" id="lb-others">Sign out all other devices</button><span class="help" id="lb-devices"></span></div></div>
+<div class="lb-sec"><h3>Connected apps</h3><p class="help">Connect Claude, Meta Muse or another app that supports MCP, so it can search jobs, explain matches, update your tracker and draft tailored resumes for you. In the app, add a custom connector with this address, then sign in here when asked:</p><div class="lb-row"><input id="lb-mcp-url" readonly aria-label="Connector address"><button class="btn btn-sm" id="lb-mcp-copy">Copy</button></div><div id="lb-apps" class="lb-list"><p class="help">Loading…</p></div></div>
 <div class="lb-sec"><h3>Your data</h3><div class="lb-row"><button class="btn btn-sm" id="lb-export">Download a copy of my data</button></div></div>
 <div class="lb-sec lb-danger"><h3>Delete account</h3><p class="help">Permanently deletes your account and everything saved in it. This can’t be undone.</p>${user.hasPassword ? '<input id="lb-del-pw" type="password" placeholder="Your password" autocomplete="current-password">' : ""}<div class="lb-row"><input id="lb-del-confirm" placeholder="Type DELETE to confirm" autocomplete="off"><button class="btn btn-sm" id="lb-del">Delete my account</button></div></div>`
 }
@@ -418,13 +419,40 @@ ${
       if (!el("lb-activity")) return;
       let r = await lbApi("/api/auth/security");
       if (!r.ok) return (el("lb-activity").innerHTML = '<p class="help">Couldn’t load activity.</p>');
-      const LABEL = { account_created: "Account created", signin: "Signed in", signin_google: "Signed in with Google", signin_failed: "Failed sign-in attempt (wrong password)", password_changed: "Password changed", signed_out_other_devices: "Signed out other devices", suspended_by_admin: "Access suspended by admin", restored_by_admin: "Access restored by admin" },
+      const LABEL = { account_created: "Account created", signin: "Signed in", signin_google: "Signed in with Google", signin_failed: "Failed sign-in attempt (wrong password)", password_changed: "Password changed", signed_out_other_devices: "Signed out other devices", suspended_by_admin: "Access suspended by admin", restored_by_admin: "Access restored by admin", app_connected: "Connected an app", app_disconnected: "Removed a connected app" },
         device = (ua) => (/iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Mac OS/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "Unknown device") + (/Edg\//.test(ua) ? " · Edge" : /Chrome\//.test(ua) ? " · Chrome" : /Firefox\//.test(ua) ? " · Firefox" : /Safari\//.test(ua) ? " · Safari" : "");
       el("lb-activity").innerHTML = r.data.events.length ? r.data.events.map((e) => `<div class="${e.type === "signin_failed" ? "warn" : ""}"><span><b>${esc(LABEL[e.type] || e.type)}</b><br><span class="help">${esc(device(e.ua))} · ${esc(e.ip)}</span></span><span class="help">${esc(new Date(e.at * 1000).toLocaleString())}</span></div>`).join("") : '<p class="help">No activity recorded yet.</p>';
       let n = r.data.sessions.length;
       el("lb-devices").textContent = `Signed in on ${n} device${n === 1 ? "" : "s"} right now.`;
     }
     loadActivity();
+    async function loadApps() {
+      if (!el("lb-apps")) return;
+      el("lb-mcp-url").value = location.origin + "/mcp";
+      let r = await lbApi("/api/connections");
+      if (!r.ok) return (el("lb-apps").innerHTML = '<p class="help">Couldn’t load connected apps.</p>');
+      el("lb-apps").innerHTML = r.data.apps.length
+        ? r.data.apps
+            .map((a) => `<div><span><b>${esc(a.name)}</b> <span class="help">via ${esc(a.host)}</span><br><span class="help">${a.canChange ? "Can read and make changes" : "Read only"} · connected ${esc(new Date(a.connectedAt * 1000).toLocaleDateString())}${a.lastUsed ? " · last used " + esc(new Date(a.lastUsed * 1000).toLocaleString()) : ""}</span></span><button class="btn btn-sm" data-app-remove="${esc(a.id)}">Remove</button></div>`)
+            .join("")
+        : '<p class="help">No apps connected.</p>';
+      for (let b of el("lb-apps").querySelectorAll("[data-app-remove]"))
+        b.onclick = async () => {
+          b.disabled = true;
+          let d = await lbApi("/api/connections?id=" + encodeURIComponent(b.dataset.appRemove), { method: "DELETE" });
+          status(d.ok ? "App removed. It can no longer reach your account." : msg(d), !d.ok);
+          loadApps();
+        };
+    }
+    loadApps();
+    on("lb-mcp-copy", async () => {
+      try {
+        await navigator.clipboard.writeText(el("lb-mcp-url").value);
+        status("Address copied.");
+      } catch {
+        el("lb-mcp-url").select();
+      }
+    });
     on("lb-others", async () => {
       let r = await lbApi("/api/auth/signout-others", { method: "POST", body: {} });
       status(r.ok ? `Signed out ${r.data.removed} other device${r.data.removed === 1 ? "" : "s"}.` : msg(r), !r.ok);

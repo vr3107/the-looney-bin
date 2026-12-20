@@ -1,0 +1,22 @@
+# Quick checks on every push and pull request.
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The MCP server's match scores use a copy of the app's scoring code; it must be rebuilt
+      # (node scripts/build-match-core.mjs) whenever js/ats-score.js or its helpers change.
+      - run: npm install --no-save --no-package-lock acorn@8 acorn-walk@8
+      - run: node scripts/build-match-core.mjs --check
+      - name: Syntax check
+        run: for f in $(git ls-files 'js/*.js' 'functions/**/*.js' 'scripts/*.mjs'); do node --check "$f" || exit 1; done
