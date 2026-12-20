@@ -11,7 +11,7 @@ import { now } from "../core.js";
 export const BUDGET = { steps: 6, calls: 8, stepMs: 25_000 };
 // How long a caller may hold the request open for each workflow. Work after the reply is cut off by
 // Cloudflare about 30 seconds later, so long workflows finish inside the request.
-export const MAX_WAIT = { match_analysis: 25, application_draft: 40, career_advice: 75, tailor_for_job: 150 };
+export const MAX_WAIT = { match_analysis: 25, application_draft: 40, career_advice: 75, tailor_for_job: 100 };
 const DAILY_DEFAULT = 60;
 
 const matchInputs = {

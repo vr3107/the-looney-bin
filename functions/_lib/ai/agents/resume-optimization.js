@@ -9,12 +9,14 @@ import { enforceEdits, applyEdits } from "../validate.js";
 export default {
   id: "resume_optimization",
   version: "1.0.0",
-  tier: "quality",
-  // A full rewrite with the quality model takes 30-90 seconds.
-  timeoutMs: 110_000,
+  // Focused edits (summary, skills, the 6-8 most relevant bullets) on the fast tier: a full rewrite
+  // with the quality model ran past what one Cloudflare request allows (live test). The Tailor resume
+  // screen still does full rewrites.
+  tier: "fast",
+  timeoutMs: 75_000,
   tools: ["ats_breakdown"],
   prompt: "tailor@legacy",
-  async run(ctx, { job, resume, job_profile, match, intensity = "balanced" }) {
+  async run(ctx, { job, resume, job_profile, match, intensity = "light" }) {
     const lines = resume.text.split("\n").slice(0, 400),
       // Which section each line is in (for protected lines).
       sectionAt = (() => {
@@ -42,7 +44,7 @@ export default {
         tailoringDirection: "",
         roleChange: false,
       });
-    const { parsed, model, provider } = await complete(ctx.env, { tier: "quality", system: tailorPrompt(intensity, "docx", false, null), user, maxTokens: 8000, usage: ctx.usage, isUsable: (p) => Array.isArray(p?.edits) });
+    const { parsed, model, provider } = await complete(ctx.env, { tier: "fast", system: tailorPrompt(intensity, "docx", false, null) + "\nFor this request return at most 14 edits: the summary, the skills lines and the most relevant bullets.", user, maxTokens: 3500, usage: ctx.usage, isUsable: (p) => Array.isArray(p?.edits) });
     const { kept, dropped } = enforceEdits(lines, parsed.edits, { job, sectionOf: sectionAt });
     const text = applyEdits(lines, kept).join("\n"),
       before = ctx.tools.ats_breakdown(job, resume.text)?.score ?? null,

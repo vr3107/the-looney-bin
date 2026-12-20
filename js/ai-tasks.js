@@ -160,7 +160,7 @@ ${(us.usage || []).length ? `<table class="ai2-table"><thead><tr><th>Feature</th
   let status = null;
   const ready = api("/api/ai/status").then((r) => (status = r.ok ? r.data : { enabled: false }));
   // Starts a task and waits for it (polling after the first 20 seconds).
-  const WAIT = { tailor_for_job: 150, career_advice: 75, application_draft: 40 };
+  const WAIT = { tailor_for_job: 100, career_advice: 75, application_draft: 40 };
   async function runTask(type, input) {
     const r = await api("/api/ai/tasks", { type, input, wait: WAIT[type] || 20 });
     let t = r.data.task;
@@ -219,7 +219,7 @@ ${e.reason ? `<small>${esc(e.reason)}</small>` : ""}</li>`,
         job = jobs.find((j) => j.id === head.dataset.job) || null;
       if (!job) return (tout.innerHTML = `<p class="ai2-err">${ERR.job_must_be_saved}</p>`);
       btn.disabled = true;
-      btn.textContent = "Drafting… (up to 2 minutes)";
+      btn.textContent = "Drafting… (about 30 seconds)";
       const resume = typeof jobResume === "function" ? jobResume(job) : null,
         base = resume?.baseResumeId ? (data.resumes || []).find((x) => x.id === resume.baseResumeId) : resume;
       const t = await runTask("tailor_for_job", { job_id: job.id, resume_id: originalResumeId(base) });
