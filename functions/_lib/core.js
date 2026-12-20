@@ -58,6 +58,18 @@ const SCHEMA = [
   // Feedback from users (help button › Feedback). Status is set by the site owner.
   `CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'seeker', kind TEXT NOT NULL, rating INTEGER, message TEXT NOT NULL, page TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS feedback_user ON feedback(user_id)`,
+  // AI v2 (functions/_lib/ai/): one row per model call; tasks and their agent steps; accept/edit/reject
+  // signals; cached embeddings and extracted profiles. Resume and job text are never stored here.
+  `CREATE TABLE IF NOT EXISTS ai_usage (id TEXT PRIMARY KEY, user_id TEXT, task_id TEXT, feature TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, ok INTEGER NOT NULL, error TEXT, input_tokens INTEGER, output_tokens INTEGER, ms INTEGER NOT NULL, note TEXT, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ai_usage_at ON ai_usage(at)`,
+  `CREATE TABLE IF NOT EXISTS ai_tasks (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, input TEXT NOT NULL, result TEXT, error TEXT, approved_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ai_tasks_user ON ai_tasks(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS ai_task_steps (task_id TEXT NOT NULL, seq INTEGER NOT NULL, agent TEXT NOT NULL, agent_version TEXT NOT NULL, prompt_version TEXT, status TEXT NOT NULL, output TEXT, checks TEXT, ms INTEGER, PRIMARY KEY (task_id, seq))`,
+  `CREATE TABLE IF NOT EXISTS ai_feedback (task_id TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT -1, user_id TEXT NOT NULL, verdict TEXT NOT NULL, detail TEXT, at INTEGER NOT NULL, PRIMARY KEY (task_id, seq, user_id))`,
+  `CREATE TABLE IF NOT EXISTS ai_embeddings (key TEXT PRIMARY KEY, owner TEXT NOT NULL, model TEXT NOT NULL, dims INTEGER NOT NULL, vec BLOB NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ai_embeddings_owner ON ai_embeddings(owner)`,
+  `CREATE TABLE IF NOT EXISTS ai_cache (key TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ai_cache_owner ON ai_cache(owner)`,
   // Crashes and outages, grouped by signature (functions/_lib/errors.js). Shown in Admin › Site health.
   `CREATE TABLE IF NOT EXISTS site_errors (sig TEXT PRIMARY KEY, source TEXT NOT NULL, message TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 1, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, notified_at INTEGER, status TEXT NOT NULL DEFAULT 'open')`,
 ];

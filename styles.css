@@ -3436,3 +3436,28 @@ b.bad { color: #9b2c1d; }
 .sh-item summary { cursor: pointer; }
 .sh-item summary small { color: #80877f; }
 .sh-item pre { font: 11.5px/1.45 ui-monospace, Menlo, Consolas, monospace; background: #f6f7f4; border-radius: 8px; padding: 8px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+/* AI v2: deep match analysis (js/ai-tasks.js) */
+.ai2 { margin: 10px 0 16px; padding: 12px 14px; border: 1px dashed #c9d8cc; border-radius: 14px; background: #fbfdfb; }
+.ai2 > small { display: block; margin-top: 6px; color: #6b746b; font-size: 12.5px; }
+.ai2-beta { font-size: 10.5px; background: #e8f1e9; color: #315e48; border-radius: 999px; padding: 1px 7px; margin-left: 4px; vertical-align: 1px; }
+.ai2-box { margin-top: 12px; }
+.ai2-box h4 { margin: 14px 0 6px; font-size: 13px; }
+.ai2-box h4 small { font-weight: 400; color: #8a928a; }
+.ai2-lead { font-size: 14px; line-height: 1.5; margin: 8px 0; }
+.ai2-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai2-step { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: #eef5ef; color: #1f5e33; }
+.ai2-step i { font-style: normal; opacity: .7; }
+.ai2-fallback { background: #fff5dc; color: #7a5600; } .ai2-failed { background: #fbeaea; color: #8a2c2c; }
+.ai2-sem { list-style: none; padding: 0; margin: 0; }
+.ai2-sem li { padding: 8px 10px; border: 1px solid #e3ece4; border-radius: 10px; margin-bottom: 6px; font-size: 13.5px; }
+.ai2-sem li span { display: block; color: #4a524a; margin-top: 3px; }
+.ai2-sem li em { font-style: normal; font-size: 11.5px; color: #8a928a; }
+.ai2-must { font-style: normal; font-size: 11px; color: #b07a00; }
+.ai2-resp { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.ai2-meta, .ai2-note { font-size: 12px; color: #6b746b; margin: 8px 0 0; }
+.ai2-err { color: #8a2c2c; font-size: 13.5px; }
+.ai2-fb { margin-top: 10px; font-size: 13px; }
+.ai2-fb button { border: 1px solid #dfe5dd; background: #fff; border-radius: 8px; margin-left: 6px; cursor: pointer; }
+.ai2-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+.ai2-table th, .ai2-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #eef1ec; }
+.ai2 .m-chip:not(.m-good):not(.m-weak):not(.m-miss) { background: #f3f5f1; border-color: #e3e7e1; }

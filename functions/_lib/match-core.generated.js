@@ -841,4 +841,4 @@ function atsBreakdown(job, resumeText) {
   return { score, parts, weights, penalty };
 }
 
-export { atsBreakdown, atsJobProfile, atsCleanTitle };
+export { atsBreakdown, atsJobProfile, atsCleanTitle, atsResumeSections, atsResumeYears };

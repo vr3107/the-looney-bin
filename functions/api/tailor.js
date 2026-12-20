@@ -6,18 +6,11 @@
 //   1. Groq            secret GROQ_API_KEY  (optional: GROQ_MODEL)
 //   2. Cloudflare Workers AI  binding AI (wrangler.toml)
 // Keys are Cloudflare Pages secrets (Settings → Variables and Secrets), never in this repo.
-const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_GROQ_MODELS = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"];
-// Groq's free tier allows about 8,000 tokens a minute (prompt + reserved answer).
-const GROQ_MAX_TOKENS = 4000;
-const PROVIDER_TIMEOUT_MS = 120_000;
-
-// Cloudflare Workers AI models, tried in order.
-const MODELS = [
-  "@cf/qwen/qwen3.8-27b",
-  "@cf/openai/gpt-oss-120b",
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-];
+// Provider code lives in functions/_lib/ai/ (shared with the help assistant and AI v2 agents).
+import { runJson } from "../_lib/ai/runtime.js";
+import { reportClaims } from "../_lib/ai/validate.js";
+import { logUsage } from "../_lib/ai/usage.js";
+export { aiProviders, getModelText } from "../_lib/ai/providers.js"; // kept for older imports
 const MAX_RESUME_CHARS = 30000;
 const MAX_JOB_CHARS = 20000;
 const MAX_CONTEXT_CHARS = 4000;
@@ -48,145 +41,6 @@ function withinRateLimit(ip) {
     for (const [key, value] of requestsByIp) if (now - value.startedAt >= 60_000) requestsByIp.delete(key);
   return true;
 }
-export function getModelText(result) {
-  if (typeof result === "string") return result;
-  if (typeof result?.response === "string") return result.response;
-  if (typeof result?.output_text === "string") return result.output_text;
-  if (Array.isArray(result?.output)) {
-    const parts = [];
-    for (const item of result.output)
-      for (const c of item?.content || []) if (typeof c?.text === "string") parts.push(c.text);
-    if (parts.length) return parts.join("\n");
-  }
-  const choice = result?.choices?.[0];
-  const content = choice?.message?.content ?? choice?.text;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map((part) => part?.text || "").join("\n");
-  return "";
-}
-function parseModelJson(text) {
-  const trimmed = String(text || "")
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-  try {
-    return JSON.parse(trimmed);
-  } catch {}
-  const start = trimmed.indexOf("{");
-  if (start < 0) throw new Error("No JSON object in model response");
-  let depth = 0,
-    quoted = false,
-    escaped = false;
-  for (let i = start; i < trimmed.length; i += 1) {
-    const char = trimmed[i];
-    if (quoted) {
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') quoted = false;
-    } else if (char === '"') quoted = true;
-    else if (char === "{") depth += 1;
-    else if (char === "}" && --depth === 0) return JSON.parse(trimmed.slice(start, i + 1));
-  }
-  throw new Error("Incomplete JSON object in model response");
-}
-function modelInput(model, system, user, maxTokens) {
-  const messages = [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
-  if (model.includes("gpt-oss"))
-    return { input: messages, reasoning: { effort: "low" }, max_output_tokens: maxTokens };
-  if (model.includes("qwen3"))
-    return { messages, max_completion_tokens: maxTokens, reasoning_effort: "low", temperature: 0.3 };
-  return { messages, max_tokens: maxTokens, temperature: 0.3 };
-}
-// One call to an OpenAI-compatible Chat Completions API (Groq).
-async function chatCompletion({ baseUrl, apiKey, model, system, user, maxTokens, extra = {} }) {
-  const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      max_tokens: maxTokens,
-      temperature: 0.3,
-      ...extra,
-    }),
-    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw providerError(response.status, body);
-  return body;
-}
-// A provider error, marked as a per-minute limit ("busy", worth retrying soon) or a quota.
-function providerError(status, body) {
-  const message = body?.error?.message || body?.message || `HTTP ${status}`;
-  const error = new Error(`${status}: ${message}`);
-  error.status = status;
-  error.busy = status === 429 && /per minute|\b[TR]PM\b|try again in|too large|over capacity/i.test(message);
-  error.quota = !error.busy && (status === 429 || /quota|exceeded|insufficient|credit|per day|\bTPD\b|\bRPD\b/i.test(message));
-  const wait = message.match(/try again in\s+(?:(\d+)m)?([\d.]+)s/i);
-  if (wait) error.retryAfterMs = (Number(wait[1] || 0) * 60 + Number(wait[2])) * 1000;
-  return error;
-}
-// Call once more after a short per-minute wait (Groq's free tier says how long to wait).
-async function withShortRetry(call) {
-  try {
-    return await call();
-  } catch (error) {
-    if (!error.busy || !(error.retryAfterMs <= 25_000)) throw error;
-    await new Promise((resolve) => setTimeout(resolve, error.retryAfterMs + 500));
-    return call();
-  }
-}
-// Every configured provider/model, in the order they are tried.
-export function aiProviders(env, maxTokens) {
-  const list = [];
-  if (env.GROQ_API_KEY)
-    for (const model of env.GROQ_MODEL ? [env.GROQ_MODEL] : DEFAULT_GROQ_MODELS)
-      list.push({
-        name: "groq",
-        model,
-        run: (system, user, m) =>
-          withShortRetry(() => chatCompletion({ baseUrl: GROQ_BASE_URL, apiKey: env.GROQ_API_KEY, model: m, system, user, maxTokens: Math.min(maxTokens, GROQ_MAX_TOKENS), extra: /gpt-oss|qwen3/.test(m) ? { reasoning_effort: "low" } : {} })),
-      });
-  if (env.AI?.run)
-    for (const model of MODELS) list.push({ name: "cloudflare", model, run: (system, user, m) => env.AI.run(m, modelInput(m, system, user, maxTokens)) });
-  return list;
-}
-// Short, key-free description of why a provider failed (shown in "attempts").
-function failureNote(error) {
-  return String(error?.message || error || "failed").replace(/\s+/g, " ").replace(/(key|token|bearer)[^\s,;]*\s*[:=]?\s*\S+/gi, "$1 …").slice(0, 400);
-}
-async function runJson(env, system, user, maxTokens, isUsable) {
-  let lastError,
-    quotaHit = false,
-    busyHit = false,
-    attempts = [];
-  for (const provider of aiProviders(env, maxTokens)) {
-    try {
-      const result = await provider.run(system, user, provider.model);
-      const parsed = parseModelJson(getModelText(result));
-      if (isUsable && !isUsable(parsed)) throw new Error("Unusable model response");
-      return { parsed, model: `${provider.name}:${provider.model}`, attempts };
-    } catch (error) {
-      attempts.push({ provider: `${provider.name}:${provider.model}`, error: failureNote(error) });
-      lastError = error;
-      if (error?.busy) busyHit = true;
-      else if (error?.quota || /4006|daily free allocation|neurons|quota|exceeded/i.test(String(error?.message))) quotaHit = true;
-    }
-  }
-  const error = lastError || new Error("No AI provider is configured");
-  error.quota = quotaHit && !busyHit;
-  error.busy = busyHit;
-  error.attempts = attempts;
-  throw error;
-}
-
 function tailorPrompt(intensity, format, roleChange, range = null) {
   const depth = {
     light: "Make focused edits: rewrite the summary, the skills lines, and the 6–8 experience/project bullets most relevant to the job.",
@@ -265,7 +119,7 @@ function cleanJob(job) {
   };
 }
 
-async function handleTailor(body, env) {
+async function handleTailor(body, env, usage) {
   const lines = Array.isArray(body.lines) ? body.lines.map((l) => String(l ?? "")).slice(0, MAX_LINES) : [];
   const resume = lines.join("\n");
   const job = cleanJob(body.job);
@@ -305,14 +159,18 @@ async function handleTailor(body, env) {
     roleChange,
     editRange: range || undefined,
   });
-  const { parsed, model, attempts } = await runJson(env, tailorPrompt(intensity, format, roleChange, range), user, 8000, (p) => Array.isArray(p?.edits));
+  const { parsed, model, attempts } = await runJson(env, tailorPrompt(intensity, format, roleChange, range), user, 8000, (p) => Array.isArray(p?.edits), { usage: { ...usage, feature: "tailor" } });
   let edits = Array.isArray(parsed?.edits) ? parsed.edits : [];
   if (range) edits = edits.filter((e) => Number(e?.line) >= range.from && Number(e?.line) <= range.to);
   edits = edits.slice(0, 60);
+  // Server-side claim check, report only (the browser check still decides what is shown).
+  try {
+    logUsage({ ...usage, feature: "tailor_check" }, { provider: "validator", model: "unsupportedTerms", ok: true, ms: 0, note: JSON.stringify(reportClaims({ lines, notes, keywords, job, edits })) });
+  } catch {}
   return json({ overview: String(parsed?.overview || "").slice(0, 1200), edits, model, attempts });
 }
 
-async function handleCoverLetter(body, env) {
+async function handleCoverLetter(body, env, usage) {
   const resume = typeof body.resume === "string" ? body.resume : "";
   const job = cleanJob(body.job);
   const notes = typeof body.notes === "string" ? body.notes.trim() : "";
@@ -324,13 +182,13 @@ async function handleCoverLetter(body, env) {
   if (resume.length > MAX_RESUME_CHARS || job.description.length > MAX_JOB_CHARS || notes.length > MAX_CONTEXT_CHARS)
     return json({ error: "input_too_long" }, 413);
   const user = JSON.stringify({ job, resume, candidateName: name, hiringManager: manager, candidateFacts: notes });
-  const { parsed, model, attempts } = await runJson(env, coverLetterPrompt(tone, length, body.roleChange === true), user, 2500, (p) => typeof p?.letter === "string" && p.letter.trim().length > 40);
+  const { parsed, model, attempts } = await runJson(env, coverLetterPrompt(tone, length, body.roleChange === true), user, 2500, (p) => typeof p?.letter === "string" && p.letter.trim().length > 40, { usage: { ...usage, feature: "cover_letter" } });
   const letter = String(parsed?.letter || "").trim();
   if (!letter) return json({ error: "ai_generation_failed" }, 502);
   return json({ letter: letter.slice(0, 6000), highlights: Array.isArray(parsed?.highlights) ? parsed.highlights.slice(0, 8).map(String) : [], model, attempts });
 }
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, data, waitUntil }) {
   if (!allowedOrigin(request)) return json({ error: "same_origin_required" }, 403);
   if (!env.AI?.run && !env.GROQ_API_KEY) return json({ error: "ai_not_configured" }, 503);
   if (Number(request.headers.get("Content-Length") || 0) > 90_000) return json({ error: "request_too_large" }, 413);
@@ -344,7 +202,8 @@ export async function onRequestPost({ request, env }) {
   }
   if (body?.consent !== true) return json({ error: "consent_required" }, 400);
   try {
-    return body.mode === "cover_letter" ? await handleCoverLetter(body, env) : await handleTailor(body, env);
+    const usage = { db: env.DB, userId: data?.user?.id, waitUntil };
+    return body.mode === "cover_letter" ? await handleCoverLetter(body, env, usage) : await handleTailor(body, env, usage);
   } catch (error) {
     // Say why, so the page can explain it (e.g. the daily Workers AI allowance is used up).
     const detail = String(error?.message || error || "").replace(/\s+/g, " ").slice(0, 200);

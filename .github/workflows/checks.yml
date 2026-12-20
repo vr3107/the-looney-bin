@@ -20,3 +20,7 @@ jobs:
       - run: node scripts/build-match-core.mjs --check
       - name: Syntax check
         run: for f in $(git ls-files 'js/*.js' 'functions/**/*.js' 'scripts/*.mjs'); do node --check "$f" || exit 1; done
+      # AI: /api/tailor and /api/assistant keep their responses and model calls (golden fixtures),
+      # and the AI v2 agents drop unsupported claims and fall back cleanly. No real model is called.
+      - name: AI contract tests
+        run: node scripts/ai-contract-tests.mjs

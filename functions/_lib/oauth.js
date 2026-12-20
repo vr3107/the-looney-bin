@@ -235,14 +235,14 @@ export async function bearerUser(db, request) {
   const t = now(),
     row = await db
       .prepare(
-        "SELECT t.scope, t.grant_id, g.client_name, g.last_used, u.id, u.email, u.name, u.role FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires_at > ? AND u.disabled = 0",
+        "SELECT t.scope, t.grant_id, g.client_name, g.last_used, u.id, u.email, u.name, u.role, u.account_type FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires_at > ? AND u.disabled = 0",
       )
       .bind(await sha256Hex(m[1]), t)
       .first();
   if (!row) return null;
   // "Last used" shown in Connected apps; written at most once an hour.
   if (!row.last_used || t - row.last_used > 3600) await db.prepare("UPDATE oauth_grants SET last_used = ? WHERE id = ?").bind(t, row.grant_id).run().catch(() => {});
-  return { id: row.id, email: row.email, name: row.name, role: row.role, scope: row.scope.split(" "), grantId: row.grant_id, app: row.client_name };
+  return { id: row.id, email: row.email, name: row.name, role: row.role, account_type: row.account_type || "seeker", scope: row.scope.split(" "), grantId: row.grant_id, app: row.client_name };
 }
 
 export function authServerMetadata(base) {

@@ -9,7 +9,7 @@ const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/googl
 const AI_DAILY_LIMIT = 60;
 // Job-seeker features: recruiter accounts get no access to resumes, saved jobs, tailoring, alerts,
 // connected apps or applying.
-const SEEKER_ONLY = [/^\/api\/state$/, /^\/api\/files\//, /^\/api\/tailor$/, /^\/api\/alerts$/, /^\/api\/push$/, /^\/api\/connections$/, /^\/api\/easy-apply\/submit$/];
+const SEEKER_ONLY = [/^\/api\/state$/, /^\/api\/files\//, /^\/api\/tailor$/, /^\/api\/alerts$/, /^\/api\/push$/, /^\/api\/connections$/, /^\/api\/easy-apply\/submit$/, /^\/api\/ai\/(tasks|status)/];
 // The scheduled job-alerts check (GitHub Actions, verified by GitHub's signed token) may use
 // only these: its own work list and report, and the job boards that need a server.
 const RUNNER_PATHS = new Set(["/api/runner/worklist", "/api/runner/report", "/api/boards", "/api/dice-search", "/api/workday"]);

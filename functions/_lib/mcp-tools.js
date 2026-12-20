@@ -378,6 +378,32 @@ export const TOOLS = [
     },
   },
   {
+    name: "analyze_match",
+    title: "Deep match analysis (AI)",
+    description:
+      "AI reads the job posting and the person's resume (every claim checked against the text), then finds requirements the resume covers in other words and must-haves still missing. The match % is the same deterministic score as match_job. Uses 2-3 of the person's daily AI calls; available when AI v2 is switched on for them. Give a saved job_id, or title + description.",
+    inputSchema: {
+      type: "object",
+      properties: { job_id: str("Saved job id from list_jobs."), title: str("Job title, with description."), description: str("Job description text."), company: str("Company name."), resume_id: str("Resume to use (default: their main resume).") },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async run({ user, env }, a) {
+      const { startTask, TaskError } = await import("./ai/tasks-service.js");
+      if (!a.job_id && !a.description) throw new ToolError("Give job_id, or title and description.");
+      try {
+        const { run } = await startTask({ env, user, type: "match_analysis", input: { job_id: a.job_id, job: a.description ? { title: a.title || "", company: a.company || "", description: String(a.description).slice(0, 20_000) } : undefined, resume_id: a.resume_id } });
+        const out = await run;
+        if (out.status !== "done") throw new ToolError(out.error === "daily_ai_limit" ? "The person has used today's AI allowance." : "The analysis didn't finish. Use match_job instead.");
+        const r = out.result;
+        return { score: r.score, explanation: r.explanation, covered_in_other_words: r.semantic.map((m) => ({ requirement: m.requirement, must_have: m.must_have, resume_evidence: m.evidence, similarity: m.similarity })), missing_must_haves: r.missing_must_haves, posting_requires: r.requirements.must_have.map((m) => m.skill), nice_to_have: r.requirements.nice_to_have.map((m) => m.skill), resume: r.resume?.name };
+      } catch (e) {
+        if (e instanceof TaskError) throw new ToolError(e.code === "ai_v2_not_available" || e.code === "ai_v2_disabled" ? "Deep match analysis isn't switched on for this account. Use match_job." : e.code === "not_found" ? "Couldn't find that job or resume." : `Couldn't start the analysis (${e.code}).`);
+        throw e;
+      }
+    },
+  },
+  {
     name: "list_jobs",
     title: "List tracked jobs",
     description: "Jobs in the person's tracker with status, match %, resume used, follow-up date and link. Filter by status or text.",
@@ -630,3 +656,5 @@ export const INSTRUCTIONS = `The Looney Bin is the person's job-search tracker. 
 - Resumes contain personal details: don't share them outside this conversation unless the person asks.`;
 
 export { ToolError };
+// Shared with the AI v2 agents (functions/_lib/ai/tools.js): ownership-scoped readers and writer.
+export { doc, docs, save, pickResume, resumeName, resumeText, isTailored };

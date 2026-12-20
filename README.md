@@ -12,6 +12,10 @@ python3 -m http.server 8080
 
 Then open [http://localhost:8080](http://localhost:8080).
 
+## AI v2 (agents)
+
+All AI goes through a shared runtime in `functions/_lib/ai/` (provider fallback, model tiers, a usage row per call). **Deep match analysis** in job details runs three agents: Job Intelligence and Resume Intelligence read the posting and resume (every claim must quote its source, or it's dropped), then Matching Intelligence uses embeddings to find requirements your resume covers in other words. The match % is still the deterministic score. Switched on for owners and admins first (**Admin › People and invites › AI (v2)**, or the `AI_V2` variable); usage by feature and model is shown there too. Claude and Muse can run it with the MCP tool `analyze_match`. Details: [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md).
+
 ## Help assistant and feedback
 
 A round **?** button (bottom right, for job seekers and recruiters) opens **Help**:

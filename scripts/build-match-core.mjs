@@ -16,7 +16,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "functions/_lib/match-core.generated.js");
 // Load order matches index.html, so a later file's definition wins like it does in the browser.
 const FILES = ["search-relevance.js", "job-search.js", "job-cards.js", "resume-analysis.js", "docx-export.js", "tailoring-controls.js", "ats-score.js"];
-const ENTRY = ["atsBreakdown", "atsJobProfile", "atsCleanTitle"];
+const ENTRY = ["atsBreakdown", "atsJobProfile", "atsCleanTitle", "atsResumeSections", "atsResumeYears"];
 // Browser-only helpers replaced by server versions (the browser's use DOMParser).
 const SERVER = { plainText: 'import { htmlToText as plainText } from "../api/job-from-link.js";' };
 const BUILTINS = new Set(Object.getOwnPropertyNames(globalThis).concat(["window", "document", "undefined", "arguments"]));

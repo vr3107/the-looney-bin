@@ -1,0 +1,185 @@
+{
+  "tailor_first_model": {
+    "status": 200,
+    "body": {
+      "overview": "Positioned for data engineering.",
+      "edits": [
+        {
+          "line": 3,
+          "op": "replace",
+          "section": "summary",
+          "text": "Data engineer with 6 years building Spark and Airflow pipelines.",
+          "reason": "lead with title",
+          "keywords": [
+            "airflow"
+          ]
+        }
+      ],
+      "model": "cloudflare:@cf/qwen/qwen3.8-27b",
+      "attempts": []
+    },
+    "calls": [
+      {
+        "model": "@cf/qwen/qwen3.8-27b",
+        "input": "b5443c64e103b81d",
+        "keys": [
+          "max_completion_tokens",
+          "messages",
+          "reasoning_effort",
+          "temperature"
+        ]
+      }
+    ]
+  },
+  "tailor_fallback": {
+    "status": 200,
+    "body": {
+      "overview": "Positioned for data engineering.",
+      "edits": [
+        {
+          "line": 3,
+          "op": "replace",
+          "section": "summary",
+          "text": "Data engineer with 6 years building Spark and Airflow pipelines.",
+          "reason": "lead with title",
+          "keywords": [
+            "airflow"
+          ]
+        }
+      ],
+      "model": "cloudflare:@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "attempts": [
+        {
+          "provider": "cloudflare:@cf/qwen/qwen3.8-27b",
+          "error": "500: model overloaded"
+        },
+        {
+          "provider": "cloudflare:@cf/openai/gpt-oss-120b",
+          "error": "No JSON object in model response"
+        }
+      ]
+    },
+    "calls": [
+      {
+        "model": "@cf/qwen/qwen3.8-27b",
+        "input": "b5443c64e103b81d",
+        "keys": [
+          "max_completion_tokens",
+          "messages",
+          "reasoning_effort",
+          "temperature"
+        ]
+      },
+      {
+        "model": "@cf/openai/gpt-oss-120b",
+        "input": "4d753ec82efef8c4",
+        "keys": [
+          "input",
+          "max_output_tokens",
+          "reasoning"
+        ]
+      },
+      {
+        "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "input": "e5f6c161feff1324",
+        "keys": [
+          "max_tokens",
+          "messages",
+          "temperature"
+        ]
+      }
+    ]
+  },
+  "tailor_quota": {
+    "status": 429,
+    "error": "ai_quota_exceeded",
+    "attempts": 3,
+    "calls": [
+      {
+        "model": "@cf/qwen/qwen3.8-27b",
+        "input": "b5443c64e103b81d",
+        "keys": [
+          "max_completion_tokens",
+          "messages",
+          "reasoning_effort",
+          "temperature"
+        ]
+      },
+      {
+        "model": "@cf/openai/gpt-oss-120b",
+        "input": "4d753ec82efef8c4",
+        "keys": [
+          "input",
+          "max_output_tokens",
+          "reasoning"
+        ]
+      },
+      {
+        "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "input": "e5f6c161feff1324",
+        "keys": [
+          "max_tokens",
+          "messages",
+          "temperature"
+        ]
+      }
+    ]
+  },
+  "cover_letter": {
+    "status": 200,
+    "body": {
+      "letter": "Dear Hiring Team,\n\nI am applying for the Senior Data Engineer role at Acme because my six years building Spark pipelines fit.\n\nSincerely,\nJordan Lee",
+      "highlights": [
+        "Spark pipelines"
+      ],
+      "model": "cloudflare:@cf/qwen/qwen3.8-27b",
+      "attempts": []
+    },
+    "calls": [
+      {
+        "model": "@cf/qwen/qwen3.8-27b",
+        "input": "d953a325c0ae491e",
+        "keys": [
+          "max_completion_tokens",
+          "messages",
+          "reasoning_effort",
+          "temperature"
+        ]
+      }
+    ]
+  },
+  "assistant": {
+    "status": 200,
+    "body": {
+      "reply": "1. Open **Find roles**.",
+      "feedback": true,
+      "sources": [
+        "Find roles (job search)",
+        "Hide jobs",
+        "Job alerts",
+        "Picked for you (learning)"
+      ],
+      "ai": true
+    },
+    "calls": [
+      {
+        "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        "input": "9e2afc0737202cbc",
+        "keys": [
+          "max_tokens",
+          "messages",
+          "temperature"
+        ]
+      },
+      {
+        "model": "@cf/meta/llama-3.1-8b-instruct-fast",
+        "input": "7d10ae86c79d59c9",
+        "keys": [
+          "max_tokens",
+          "messages",
+          "temperature"
+        ]
+      }
+    ]
+  }
+}

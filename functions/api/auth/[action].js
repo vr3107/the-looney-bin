@@ -254,8 +254,13 @@ async function remove({ request, env, data }) {
       db.prepare("DELETE FROM oauth_codes WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)").bind(user.id),
       // Job alerts and what they found.
       db.prepare("DELETE FROM alert_seen WHERE alert_id IN (SELECT id FROM job_alerts WHERE user_id = ?)").bind(user.id),
+      // AI v2: tasks and their steps, private cached profiles and embeddings; usage rows lose the user id.
+      db.prepare("DELETE FROM ai_task_steps WHERE task_id IN (SELECT id FROM ai_tasks WHERE user_id = ?)").bind(user.id),
+      db.prepare("DELETE FROM ai_cache WHERE owner = ?").bind(user.id),
+      db.prepare("DELETE FROM ai_embeddings WHERE owner = ?").bind(user.id),
+      db.prepare("UPDATE ai_usage SET user_id = NULL WHERE user_id = ?").bind(user.id),
     ]
-      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens", "password_resets", "feedback"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
+      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens", "password_resets", "feedback", "ai_tasks", "ai_feedback"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
       // Company connections this person added stop working with the account.
       .concat(db.prepare("DELETE FROM employer_links WHERE owner_id = ?").bind(user.id))
       .concat(db.prepare("DELETE FROM users WHERE id = ?").bind(user.id)),

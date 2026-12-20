@@ -4,7 +4,9 @@
 // Conversations are not stored. If no AI is available, it answers with the best-matching guide section.
 import { json, fail, readJson, rateOk } from "../_lib/core.js";
 import { HELP, helpSections } from "../_lib/help-guide.js";
-import { aiProviders, getModelText } from "./tailor.js";
+import { aiProviders, getModelText } from "../_lib/ai/providers.js";
+import { logUsage, tokensOf } from "../_lib/ai/usage.js";
+import { failureNote } from "../_lib/ai/providers.js";
 
 const MAX_TURNS = 8,
   MAX_CHARS = 1200,
@@ -25,7 +27,7 @@ GUIDE:
 ${sections.map((s) => `## ${s.title}\n${s.text}`).join("\n\n")}`;
 }
 
-export async function onRequestPost({ request, env, data }) {
+export async function onRequestPost({ request, env, data, waitUntil }) {
   const db = env.DB,
     u = data.user,
     { body, error } = await readJson(request, 20_000);
@@ -47,8 +49,13 @@ export async function onRequestPost({ request, env, data }) {
   const providers = aiProviders(env, 500).filter((p) => p.name !== "cloudflare" || CHAT_MODELS.includes(p.model));
   if (env.AI?.run) for (const m of CHAT_MODELS) if (!providers.some((p) => p.model === m)) providers.push({ name: "cloudflare", model: m, run: (s, t) => env.AI.run(m, { messages: [{ role: "system", content: s }, { role: "user", content: t }], max_tokens: 500, temperature: 0.2 }) });
   for (const p of providers.sort((a, b) => (a.name === "cloudflare" ? 0 : 1) - (b.name === "cloudflare" ? 0 : 1))) {
+    const usage = { db, userId: u.id, feature: "assistant", waitUntil },
+      t0 = Date.now();
     try {
-      let text = String(getModelText(await p.run(systemPrompt(accountType, sections, page), transcript, p.model)) || "")
+      const raw = await p.run(systemPrompt(accountType, sections, page), transcript, p.model),
+        tok = tokensOf(raw);
+      logUsage(usage, { provider: p.name, model: p.model, ok: true, ms: Date.now() - t0, input: tok.input, output: tok.output });
+      let text = String(getModelText(raw) || "")
         .replace(/<think>[\s\S]*?<\/think>/g, "")
         .trim();
       if (!text) continue;
@@ -56,6 +63,7 @@ export async function onRequestPost({ request, env, data }) {
       text = text.replace(/\s*\[FEEDBACK\]\s*$/, "").slice(0, 2000);
       return json({ reply: text, feedback, sources, ai: true });
     } catch (e) {
+      logUsage(usage, { provider: p.name, model: p.model, ok: false, ms: Date.now() - t0, error: failureNote(e) });
       console.warn("assistant model failed", p.model, String(e?.message || e).slice(0, 200));
     }
   }
