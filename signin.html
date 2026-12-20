@@ -14,7 +14,15 @@
     <div class="auth">
       <aside class="auth-side">
         <a class="auth-brand" href="/signin"><span aria-hidden="true">✳</span> The <em>Looney Bin</em></a>
-        <div class="auth-pitch">
+        <div class="auth-pitch" data-as="recruiter" hidden>
+          <h1>Reach candidates who are ready to apply.</h1>
+          <ul>
+            <li><b>Connect Greenhouse or Lever</b>Your open jobs show up for job seekers with an Easy Apply button.</li>
+            <li><b>Applications go straight to you</b>Every application lands in your own hiring system, with the resume attached.</li>
+            <li><b>See what's working</b>Applications per job, at a glance.</li>
+          </ul>
+        </div>
+        <div class="auth-pitch" data-as="seeker">
           <h1>Your whole job search, in one calm place.</h1>
           <ul>
             <li><b>Find roles that fit</b>Search many job boards at once and see how well each job matches your resume.</li>
@@ -22,10 +30,14 @@
             <li><b>Track every application</b>Know which resume you sent where, and what to follow up on.</li>
           </ul>
         </div>
-        <p class="auth-foot">Your resumes and applications are private to your account.</p>
+        <p class="auth-foot">Your account and everything in it are private to you.</p>
       </aside>
       <main class="auth-main">
         <form class="auth-card" id="auth-form" novalidate>
+          <div class="auth-tabs" role="tablist" aria-label="Account type">
+            <a role="tab" id="tab-seeker" href="#">Job seeker</a>
+            <a role="tab" id="tab-recruiter" href="#">Recruiter</a>
+          </div>
           <h2 id="auth-title"></h2>
           <p class="auth-sub" id="auth-sub"></p>
           <div id="google-box" class="google-box" hidden>

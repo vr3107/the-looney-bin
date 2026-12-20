@@ -8,6 +8,12 @@
     document.documentElement.style.visibility = "hidden";
     return;
   }
+  // Recruiter accounts use their own workspace.
+  if (user.accountType === "recruiter") {
+    location.replace("/recruiter");
+    document.documentElement.style.visibility = "hidden";
+    return;
+  }
   window.LB_USER = user;
   window.LB_STORAGE_KEY = lbDataKey(user.id);
   window.LB_FILES_DB = lbFilesDb(user.id);

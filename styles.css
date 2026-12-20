@@ -2913,8 +2913,13 @@ button.avatar:focus-visible {
   color: var(--muted);
   font-size: 12.5px;
 }
-.lb-menu button {
+.lb-menu button,
+.lb-menu a {
   display: block;
+  box-sizing: border-box;
+  color: inherit;
+  text-decoration: none;
+  font: inherit;
   width: 100%;
   text-align: left;
   border: 0;
@@ -2924,7 +2929,9 @@ button.avatar:focus-visible {
   cursor: pointer;
 }
 .lb-menu button:hover,
-.lb-menu button:focus-visible {
+.lb-menu button:focus-visible,
+.lb-menu a:hover,
+.lb-menu a:focus-visible {
   background: #f1f4ee;
   outline: none;
 }
@@ -3306,3 +3313,28 @@ svg.where-ico {
 .ea-steps ol { margin: 4px 0; padding-left: 18px; }
 .ea-card { background: rgba(40, 170, 90, 0.1); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 14px; }
 .ea-card code { font-size: 12.5px; }
+
+/* Recruiter workspace (recruiter.html) */
+body.rw { background: var(--bg, #f4f6f2); margin: 0; font-family: "DM Sans", system-ui, sans-serif; color: var(--ink, #1d2a22); }
+.rw-top { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; background: #fff; border-bottom: 1px solid var(--line, #e3e7e0); position: sticky; top: 0; z-index: 5; }
+.rw-brand { font: 800 18px Manrope, sans-serif; color: inherit; text-decoration: none; display: flex; align-items: center; gap: 8px; }
+.rw-brand > span { color: #2b3f5c; }
+.rw-brand i { font: 600 12px "DM Sans", sans-serif; background: #2b3f5c; color: #fff; padding: 3px 8px; border-radius: 99px; font-style: normal; }
+.rw-right { display: flex; align-items: center; gap: 14px; }
+.rw-switch { font-size: 14px; color: #2f5d46; }
+.rw-main { max-width: 900px; margin: 0 auto; padding: 32px 24px 60px; }
+.rw-main h1 { font: 800 30px/1.2 Manrope, sans-serif; margin: 4px 0 8px; }
+.rw-sub { color: #5b6a60; max-width: 640px; margin: 0 0 22px; }
+.rw-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+.rw-stat { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 1px 3px rgba(0, 0, 0, .05); }
+.rw-stat b { display: block; font: 800 26px Manrope, sans-serif; }
+.rw-stat span { color: #5b6a60; font-size: 13px; }
+.rw-card { background: #fff; border-radius: 16px; padding: 22px 24px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0, 0, 0, .05); }
+.rw-card h2 { font: 700 18px Manrope, sans-serif; margin: 0 0 10px; }
+.rw-how { padding-left: 20px; } .rw-how li { margin: 8px 0; }
+@media (max-width: 700px) { .rw-stats { grid-template-columns: 1fr 1fr; } .rw-top { padding: 12px 16px; } .rw-main { padding: 22px 16px 50px; } }
+.rw-card input, .rw-card select { padding: 9px 11px; border: 1px solid #d5dbd2; border-radius: 10px; font: inherit; font-size: 14px; background: #fff; color: inherit; }
+.rw-card .lb-row input { flex: 1 1 220px; min-width: 0; }
+.rw-card input:focus, .rw-card select:focus { outline: none; border-color: #2f5d46; box-shadow: 0 0 0 3px #315e4822; }
+.rw-card .help { font-size: 13px; }
+.rw-card .textlink { background: none; border: 0; padding: 4px 0; color: #2f5d46; font-weight: 600; cursor: pointer; font: inherit; font-size: 13px; }

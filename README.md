@@ -18,7 +18,7 @@ The Looney Bin has an MCP server at `https://the-looney-bin.pages.dev/mcp`. AI a
 
 ## Easy Apply
 
-Companies that use Greenhouse or Lever can connect their hiring system with an apply-only key in **Account settings › Easy Apply for employers**. After the site owner approves a connection, the company's open jobs show an **⚡ Easy Apply** button. Job seekers review a prefilled form, choose a resume (tailored versions first), and press Submit. The application lands in the company's hiring system and the job moves to Applied in the tracker. Keys are stored encrypted with the `EMPLOYER_KEY_SECRET` Cloudflare secret, which must be set to turn Easy Apply on. See [docs/EASY_APPLY.md](docs/EASY_APPLY.md).
+Recruiters have their own account type, sign-in (`/recruiters/signin`) and workspace (`/recruiter`). Companies that use Greenhouse or Lever connect their hiring system there with an apply-only key. After the site owner approves a connection, the company's open jobs show an **⚡ Easy Apply** button. Job seekers review a prefilled form, choose a resume (tailored versions first), and press Submit. The application lands in the company's hiring system and the job moves to Applied in the tracker. Keys are stored encrypted with the `EMPLOYER_KEY_SECRET` Cloudflare secret, which must be set to turn Easy Apply on. See [docs/EASY_APPLY.md](docs/EASY_APPLY.md).
 
 ## Job alerts
 

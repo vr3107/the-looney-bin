@@ -233,6 +233,7 @@
     if (!me.ok) return setState("Account service unavailable — changes are kept on this device", "warn");
     Object.assign(user, me.data.user);
     Storage.prototype.setItem.call(localStorage, LB_USER_KEY, JSON.stringify(user));
+    if (user.accountType === "recruiter") return location.replace("/recruiter");
     paintAccount();
     await importFiles();
     let p = pending(),
@@ -282,7 +283,7 @@
     if (el("lb-menu")) return closeMenu();
     document.body.insertAdjacentHTML(
       "beforeend",
-      `<div id="lb-menu" class="lb-menu" role="menu"><div class="lb-menu-who"><b>${esc(user.name)}${user.role === "owner" ? ' <i class="lb-badge">Admin</i>' : ""}</b><span>${esc(user.email)}</span></div><button role="menuitem" data-act="settings">Account settings</button>${user.role === "owner" ? '<button role="menuitem" data-act="invites">Admin: people and invites</button>' : ""}<button role="menuitem" data-act="signout">Sign out</button></div>`,
+      `<div id="lb-menu" class="lb-menu" role="menu"><div class="lb-menu-who"><b>${esc(user.name)}${user.role === "owner" ? ' <i class="lb-badge">Admin</i>' : ""}</b><span>${esc(user.email)}</span></div><button role="menuitem" data-act="settings">Account settings</button>${user.role === "owner" ? '<button role="menuitem" data-act="invites">Admin: people and invites</button><a role="menuitem" href="/recruiter">Recruiter workspace</a>' : ""}<button role="menuitem" data-act="signout">Sign out</button></div>`,
     );
     el("lb-menu").onclick = (e) => {
       let act = e.target.closest("[data-act]")?.dataset.act;
@@ -322,7 +323,7 @@
   const msg = (r) => r.data.message || ERR[r.data.error] || "Something went wrong. Please try again.";
   const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : "—");
   function personRow(u) {
-    return `<div data-person="${esc(u.id)}"><span><b>${esc(u.name)}</b> · ${esc(u.email)}${u.role === "owner" ? ' · <i class="lb-badge">Admin</i>' : ""}${u.disabled ? ' · <i class="lb-badge off">Suspended</i>' : ""}<br><span class="help">joined ${when(u.created_at)} · last sign-in ${when(u.last_login)}</span></span>${u.role === "owner" ? "" : `<button class="btn btn-sm" data-suspend="${esc(u.id)}" data-on="${u.disabled ? 0 : 1}">${u.disabled ? "Restore access" : "Suspend"}</button>`}</div>`;
+    return `<div data-person="${esc(u.id)}"><span><b>${esc(u.name)}</b> · ${esc(u.email)}${u.role === "owner" ? ' · <i class="lb-badge">Admin</i>' : ""}${u.account_type === "recruiter" ? ' · <i class="lb-badge">Recruiter</i>' : ""}${u.disabled ? ' · <i class="lb-badge off">Suspended</i>' : ""}<br><span class="help">joined ${when(u.created_at)} · last sign-in ${when(u.last_login)}</span></span>${u.role === "owner" ? "" : `<button class="btn btn-sm" data-suspend="${esc(u.id)}" data-on="${u.disabled ? 0 : 1}">${u.disabled ? "Restore access" : "Suspend"}</button>`}</div>`;
   }
   async function openSettings(tab) {
     let admin = user.role === "owner" ? (await lbApi("/api/admin/overview")).data : null;
@@ -338,7 +339,6 @@ ${
 <div class="lb-sec"><h3>${user.hasPassword ? "Change password" : "Set a password"}</h3>${user.hasPassword ? '<input id="lb-pw-cur" type="password" placeholder="Current password" autocomplete="current-password">' : ""}<input id="lb-pw-new" type="password" placeholder="New password (at least 10 characters)" autocomplete="new-password"><div class="lb-row"><button class="btn btn-sm" id="lb-pw-save">Update password</button><span class="help">Other devices will be signed out, and connected apps will need to connect again.</span></div></div>
 <div class="lb-sec"><h3>Sign-in activity</h3><div id="lb-activity" class="lb-list lb-activity"><p class="help">Loading…</p></div><div class="lb-row"><button class="btn btn-sm" id="lb-others">Sign out all other devices</button><span class="help" id="lb-devices"></span></div></div>
 <div class="lb-sec"><h3>Connected apps</h3><p class="help">Connect Claude, Meta Muse or another app that supports MCP, so it can search jobs, explain matches, update your tracker and draft tailored resumes for you. In the app, add a custom connector with this address, then sign in here when asked:</p><div class="lb-row"><input id="lb-mcp-url" readonly aria-label="Connector address"><button class="btn btn-sm" id="lb-mcp-copy">Copy</button></div><div id="lb-apps" class="lb-list"><p class="help">Loading…</p></div></div>
-<div class="lb-sec"><h3>Easy Apply for employers</h3><div id="lb-employers"><p class="help">Loading…</p></div></div>
 <div class="lb-sec"><h3>Your data</h3><div class="lb-row"><button class="btn btn-sm" id="lb-export">Download a copy of my data</button></div></div>
 <div class="lb-sec lb-danger"><h3>Delete account</h3><p class="help">Permanently deletes your account and everything saved in it. This can’t be undone.</p>${user.hasPassword ? '<input id="lb-del-pw" type="password" placeholder="Your password" autocomplete="current-password">' : ""}<div class="lb-row"><input id="lb-del-confirm" placeholder="Type DELETE to confirm" autocomplete="off"><button class="btn btn-sm" id="lb-del">Delete my account</button></div></div>`
 }
@@ -360,7 +360,7 @@ ${
       let forEmployer = el("lb-inv-for").value === "employer";
       let r = await lbApi("/api/admin/invite", { method: "POST", body: { label: el("lb-inv-label").value, maxUses: Number(el("lb-inv-uses").value), email, forEmployer } });
       if (!r.ok) return status(r.data?.error === "email_invalid" ? "That email address doesn't look right." : msg(r), true);
-      let link = `${location.origin}/signup?invite=${encodeURIComponent(r.data.code)}${forEmployer ? "&next=%2F%23connect-company" : ""}`;
+      let link = `${location.origin}/signup?invite=${encodeURIComponent(r.data.code)}${forEmployer ? "&as=recruiter" : ""}`;
       // "Send from my email app": opens the admin's own email with the invite filled in (sends right away).
       let mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent("You're invited to The Looney Bin")}&body=${encodeURIComponent(`Hi,\n\n${forEmployer ? "I'd like you to connect your company to The Looney Bin's Easy Apply, so job seekers there can apply to your open jobs in one step, straight into your Greenhouse or Lever account. It takes about 5 minutes." : "I'd like you to try The Looney Bin: job search, resume matching and tailoring, application tracking and job alerts."}\n\nCreate your account: ${link}\n\nOr go to ${location.origin}/signup and enter this invite code: ${r.data.code}\n`)}`;
       document.querySelector(".lb-list .help")?.remove();
@@ -449,7 +449,6 @@ ${
         };
     }
     loadApps();
-    if (typeof window.renderEmployerSettings === "function") window.renderEmployerSettings(el("lb-employers"), status);
     if (typeof window.renderEmployerAdmin === "function") window.renderEmployerAdmin(el("lb-employers-admin"), status);
     on("lb-mcp-copy", async () => {
       try {

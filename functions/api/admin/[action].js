@@ -22,9 +22,9 @@ export async function onRequestGet({ request, env, data, params }) {
     db = env.DB,
     bind = (stmt, ...rest) => (q ? stmt.bind(like, ...rest) : stmt.bind(...rest));
   const [users, count, invites] = await db.batch([
-    bind(db.prepare(`SELECT id, name, email, role, disabled, created_at, last_login FROM users ${where} ORDER BY created_at, id LIMIT ${q ? "?2 OFFSET ?3" : "?1 OFFSET ?2"}`), PAGE + 1, offset),
+    bind(db.prepare(`SELECT id, name, email, role, account_type, disabled, created_at, last_login FROM users ${where} ORDER BY created_at, id LIMIT ${q ? "?2 OFFSET ?3" : "?1 OFFSET ?2"}`), PAGE + 1, offset),
     bind(db.prepare(`SELECT COUNT(*) AS n FROM users ${where}`)),
-    db.prepare("SELECT substr(code_hash, 1, 16) AS id, label, max_uses, uses, created_at, expires_at FROM invites ORDER BY created_at DESC LIMIT 200"),
+    db.prepare("SELECT substr(code_hash, 1, 16) AS id, label, max_uses, uses, created_at, expires_at, account_type FROM invites ORDER BY created_at DESC LIMIT 200"),
   ]);
   const more = users.results.length > PAGE;
   return json({ signupMode: await getSetting(db, "signup_mode", "invite"), users: users.results.slice(0, PAGE), total: count.results[0].n, nextOffset: more ? offset + PAGE : null, query: q, invites: invites.results });
@@ -35,7 +35,7 @@ export async function onRequestPost({ request, env, data, params }) {
     { body, error } = await readJson(request, 2000);
   if (error) return error;
   if (params.action === "invite") {
-    // forEmployer: the invite link opens Easy Apply setup right after sign-up.
+    // forEmployer: the invite makes a recruiter account, whose workspace opens Easy Apply setup.
     const code = newCode(),
       uses = Math.max(1, Math.min(50, Math.round(Number(body.maxUses) || 1))),
       days = Math.max(1, Math.min(365, Math.round(Number(body.days) || 14)));
@@ -44,12 +44,12 @@ export async function onRequestPost({ request, env, data, params }) {
     const label = String(body.label || to || "").replace(/[<>]/g, "").slice(0, 80),
       expires = now() + days * 86400,
       stmts = [
-        db.prepare("INSERT INTO invites (code_hash, label, max_uses, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)").bind(await sha256Hex(code.replace(/-/g, "")), label, uses, data.user.id, now(), expires),
+        db.prepare("INSERT INTO invites (code_hash, label, max_uses, created_by, created_at, expires_at, account_type) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(await sha256Hex(code.replace(/-/g, "")), label, uses, data.user.id, now(), expires, body.forEmployer === true ? "recruiter" : ""),
       ];
     // Emailed invites wait in the outbox until the scheduled job (job-alerts workflow) sends them.
     if (to) {
       if (!(await rateOk(db, `invite-email:${data.user.id}`, 30, 86400))) return fail("rate_limited", 429);
-      const link = `${new URL(request.url).origin}/signup?invite=${encodeURIComponent(code)}${body.forEmployer === true ? "&next=%2F%23connect-company" : ""}`;
+      const link = `${new URL(request.url).origin}/signup?invite=${encodeURIComponent(code)}${body.forEmployer === true ? "&as=recruiter" : ""}`;
       stmts.push(db.prepare("INSERT INTO outbox (id, kind, to_email, payload, created_at) VALUES (?, 'invite', ?, ?, ?)").bind(crypto.randomUUID(), to, JSON.stringify({ code, link, from: data.user.name || "The Looney Bin admin", expires }), now()));
     }
     await db.batch(stmts);

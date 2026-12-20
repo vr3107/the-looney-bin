@@ -61,6 +61,10 @@ export function ensureSchema(db) {
     // Job alerts: the person's time zone (sending hours) and a job's location (for held matches).
     .then(() => db.prepare("ALTER TABLE job_alerts ADD COLUMN tz TEXT NOT NULL DEFAULT 'America/New_York'").run().catch(() => {}))
     .then(() => db.prepare("ALTER TABLE alert_seen ADD COLUMN location TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+    // Account types: 'seeker' (job search) or 'recruiter' (hiring; Easy Apply companies). An invite
+    // can fix the type of the account made with it.
+    .then(() => db.prepare("ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'seeker'").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE invites ADD COLUMN account_type TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
     .catch(async (e) => {
       schemaReady = null;
       // The tables already exist and only the set-up write failed (for example the database's
@@ -136,13 +140,15 @@ export function sessionToken(request) {
 export async function getSessionUser(db, request) {
   const token = sessionToken(request);
   if (!token) return null;
-  const row = await db
-    .prepare("SELECT u.id, u.email, u.name, u.role, u.rev, u.google_sub, u.pw_hash IS NOT NULL AS has_password, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0")
-    .bind(await sha256Hex(token), now())
-    .first();
+  const hash = await sha256Hex(token),
+    q = (cols) => db.prepare(`SELECT u.id, u.email, u.name, u.role, u.rev, u.google_sub, ${cols}u.pw_hash IS NOT NULL AS has_password, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`).bind(hash, now()).first();
+  // Before the account_type column exists (its set-up write may be pending), everyone is a job seeker.
+  const row = await q("u.account_type, ").catch(() => q(""));
   return row || null;
 }
-export const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, hasPassword: !!u.has_password, google: !!u.google_sub });
+export const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, accountType: u.account_type === "recruiter" ? "recruiter" : "seeker", hasPassword: !!u.has_password, google: !!u.google_sub });
+export const ACCOUNT_TYPES = ["seeker", "recruiter"];
+export const isRecruiter = (u) => u?.account_type === "recruiter";
 
 // Counts an attempt in a fixed window and returns false once the limit is passed.
 export async function rateOk(db, key, limit, windowSeconds) {

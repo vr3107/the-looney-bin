@@ -6,6 +6,9 @@ import { verifyRunner } from "../_lib/alerts.js";
 
 const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/google", "/api/auth/config", "/api/auth/me", "/api/auth/signout"]);
 const AI_DAILY_LIMIT = 60;
+// Job-seeker features: recruiter accounts get no access to resumes, saved jobs, tailoring, alerts,
+// connected apps or applying.
+const SEEKER_ONLY = [/^\/api\/state$/, /^\/api\/files\//, /^\/api\/tailor$/, /^\/api\/alerts$/, /^\/api\/push$/, /^\/api\/connections$/, /^\/api\/easy-apply\/submit$/];
 // The scheduled job-alerts check (GitHub Actions, verified by GitHub's signed token) may use
 // only these: its own work list and report, and the job boards that need a server.
 const RUNNER_PATHS = new Set(["/api/runner/worklist", "/api/runner/report", "/api/boards", "/api/dice-search", "/api/workday"]);
@@ -42,6 +45,7 @@ export async function onRequest(context) {
     await ensureSchema(env.DB);
     data.user = await getSessionUser(env.DB, request);
     if (!data.user && !PUBLIC.has(path)) return secure(fail("sign_in_required", 401));
+    if (data.user?.account_type === "recruiter" && SEEKER_ONLY.some((re) => re.test(path))) return secure(fail("seeker_only", 403));
     if (data.user && path === "/api/tailor" && !reading) {
       const day = new Date().toISOString().slice(0, 10),
         limit = Number(env.AI_DAILY_LIMIT) || AI_DAILY_LIMIT,

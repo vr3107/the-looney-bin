@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Recruiter workspace · The Looney Bin</title>
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="js/account-store.js"></script>
+  </head>
+  <body class="rw" hidden>
+    <header class="rw-top">
+      <a class="rw-brand" href="/recruiter"><span aria-hidden="true">✳</span> The Looney Bin <i>Recruiters</i></a>
+      <span class="rw-right"><a class="rw-switch" id="rw-seeker-link" href="/" hidden>Job search app</a><button class="avatar" id="avatar" aria-label="Account menu" aria-haspopup="menu">·</button></span>
+    </header>
+    <main class="rw-main">
+      <p class="eyebrow">RECRUITER WORKSPACE</p>
+      <h1 id="rw-hello">Welcome</h1>
+      <p class="rw-sub">Connect your company’s Greenhouse or Lever jobs so job seekers on The Looney Bin can apply in one step. Applications go straight into your hiring system.</p>
+      <section class="rw-stats" aria-label="Summary">
+        <div class="rw-stat"><b id="rw-live">–</b><span>companies live</span></div>
+        <div class="rw-stat"><b id="rw-pending">–</b><span>waiting for approval</span></div>
+        <div class="rw-stat"><b id="rw-30">–</b><span>applications in the last 30 days</span></div>
+        <div class="rw-stat"><b id="rw-all">–</b><span>applications in all</span></div>
+      </section>
+      <section class="rw-card">
+        <h2>Your companies</h2>
+        <div id="lb-employers"><p class="help">Loading…</p></div>
+        <div id="rw-status" class="lb-status" role="status" aria-live="polite"></div>
+      </section>
+      <section class="rw-card">
+        <h2>How Easy Apply works</h2>
+        <ol class="rw-how">
+          <li><b>Connect</b> your Greenhouse or Lever job board with an apply-only key. The site owner checks new connections before they go live.</li>
+          <li><b>Job seekers find your jobs</b> in their searches, with an Easy Apply button and a match score against their resume.</li>
+          <li><b>They apply in one step.</b> The application, resume and answers to your questions land in your hiring system like any other applicant.</li>
+        </ol>
+        <p class="help">The Looney Bin doesn’t keep applicants’ details for you: you see how many applied here, and everything else is in your hiring system.</p>
+      </section>
+    </main>
+    <div id="modalroot"></div>
+    <script src="js/employer-connect.js"></script>
+    <script src="js/recruiter.js"></script>
+  </body>
+</html>

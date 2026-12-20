@@ -24,8 +24,34 @@
     error.hidden = !message;
   }
   document.querySelectorAll('[data-only="signup"]').forEach((n) => !signup && n.remove());
-  $("auth-title").textContent = signup ? "Create your account" : "Welcome back";
-  $("auth-sub").textContent = signup ? "Start tracking your job search in a couple of minutes." : "Sign in to pick up where you left off.";
+  // Job seeker or recruiter: each has its own sign-in and sign-up (…?as=recruiter, or /recruiters/signin).
+  let params = new URLSearchParams(location.search),
+    as = params.get("as") === "recruiter" ? "recruiter" : "seeker";
+  const paint = () => {
+    document.body.dataset.as = as;
+    document.querySelectorAll(".auth-pitch[data-as]").forEach((n) => (n.hidden = n.dataset.as !== as));
+    for (let t of ["seeker", "recruiter"]) {
+      let tab = $("tab-" + t),
+        q = new URLSearchParams(location.search);
+      if (t === "recruiter") q.set("as", "recruiter");
+      else q.delete("as");
+      tab.href = location.pathname + (q.toString() ? "?" + q : "");
+      tab.setAttribute("aria-selected", String(t === as));
+    }
+    let r = as === "recruiter";
+    $("auth-title").textContent = signup ? (r ? "Create a recruiter account" : "Create your account") : r ? "Recruiter sign in" : "Welcome back";
+    $("auth-sub").textContent = signup ? (r ? "Connect your company’s jobs to Easy Apply in a few minutes." : "Start tracking your job search in a couple of minutes.") : r ? "Sign in to manage your companies and Easy Apply." : "Sign in to pick up where you left off.";
+    document.title = (signup ? "Create your account" : "Sign in") + (r ? " · Recruiters" : "") + " · The Looney Bin";
+  };
+  for (let t of ["seeker", "recruiter"])
+    $("tab-" + t).onclick = (e) => {
+      e.preventDefault();
+      as = t;
+      history.replaceState(null, "", $("tab-" + t).href);
+      paint();
+      if (signup && config.firstAccount) $("auth-sub").textContent = "You’re the first person here, so this account will be the owner.";
+    };
+  paint();
   submit.textContent = signup ? "Create account" : "Sign in";
   $("f-password").autocomplete = signup ? "new-password" : "current-password";
   $("auth-switch").innerHTML = signup ? 'Already have an account? <a href="/signin">Sign in</a>' : 'New here? <a href="/signup">Create an account</a>';
@@ -44,6 +70,8 @@
   async function enter(user) {
     submit.textContent = "Loading your workspace…";
     localStorage.setItem(LB_USER_KEY, JSON.stringify(user));
+    // Recruiter accounts have their own workspace and no job-search data to load.
+    if (user.accountType === "recruiter") return location.replace("/recruiter");
     let pulled = await lbPullToLocal(user.id).catch(() => null);
     if (pulled && pulled.count === 0 && lbAnonHasData() && !localStorage.getItem("lb.anon.imported")) {
       localStorage.setItem(lbDataKey(user.id), localStorage.getItem(LB_ANON_KEY));
@@ -52,7 +80,7 @@
     }
     // Back to an app's "Allow access" screen if sign-in started there (this site's own page only).
     let next = new URLSearchParams(location.search).get("next") || "";
-    location.replace((/^\/oauth\/authorize\?[^\\\s]*$/.test(next) && !next.startsWith("//")) || next === "/#connect-company" ? next : "/");
+    location.replace(/^\/oauth\/authorize\?[^\\\s]*$/.test(next) && !next.startsWith("//") ? next : "/");
   }
 
   let me = await lbApi("/api/auth/me").catch(() => null);
@@ -76,7 +104,7 @@
   form.onsubmit = async (e) => {
     e.preventDefault();
     show("");
-    let body = { email: $("f-email").value.trim(), password: $("f-password").value };
+    let body = { email: $("f-email").value.trim(), password: $("f-password").value, accountType: as };
     if (signup) {
       body.name = $("f-name").value.trim();
       body.invite = $("f-invite")?.value.trim() || "";
@@ -106,7 +134,7 @@
         client_id: config.googleClientId,
         callback: async (res) => {
           show("");
-          let r = await lbApi("/api/auth/google", { method: "POST", body: { credential: res.credential, invite: $("f-invite")?.value.trim() || invite } }).catch(() => null);
+          let r = await lbApi("/api/auth/google", { method: "POST", body: { credential: res.credential, invite: $("f-invite")?.value.trim() || invite, accountType: as } }).catch(() => null);
           if (r?.ok) return enter(r.data.user);
           show(r?.data.error === "invite_invalid" ? "This Google account doesn’t have an account here yet. Sign up with an invite code first." : MESSAGES[r?.data.error] || "Google sign-in didn’t work. Please try again.");
         },

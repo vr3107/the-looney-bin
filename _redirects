@@ -1,0 +1,4 @@
+# Recruiter sign-in and sign-up have their own addresses.
+/recruiters/signin  /signin?as=recruiter  302
+/recruiters/signup  /signup?as=recruiter  302
+/recruiters         /recruiter            302

@@ -8,24 +8,42 @@ import { PROVIDERS, okBoard, sealKey, encryptionReady, boardJobs, boardInfo, lin
 import { detectAts, isPublicUrl } from "./detect-careers.js";
 
 const isOwner = (data) => data.user?.role === "owner";
+const canHire = (data) => isOwner(data) || data.user?.account_type === "recruiter";
 // Keys are pasted from emails and settings pages: drop quotes, a "Basic " prefix and stray spaces.
 const cleanKey = (s) => String(s || "").trim().replace(/^(basic|bearer)\s+/i, "").replace(/^["'`]+|["'`]+$/g, "").replace(/\s+/g, "");
 const cleanText = (s, n) => String(s || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
 
 export async function onRequestGet({ env, data }) {
+  if (!canHire(data)) return fail("recruiter_only", 403);
   const admin = isOwner(data),
     { results } = admin
       ? await env.DB.prepare("SELECT l.*, u.email AS owner_email FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id ORDER BY l.status = 'pending' DESC, l.created_at DESC LIMIT 500").all()
       : await env.DB.prepare("SELECT * FROM employer_links WHERE owner_id = ? ORDER BY created_at DESC").bind(data.user.id).all();
+  // Applications in the last 30 days for each of the person's own jobs (counts only).
+  const own = results.filter((l) => l.owner_id === data.user.id),
+    byLink = {};
+  if (own.length) {
+    const { results: rows } = await env.DB.prepare(`SELECT link_id, job_id, COUNT(*) AS n FROM easy_apply_log WHERE ok = 1 AND at > ? AND link_id IN (${own.map(() => "?").join(",")}) GROUP BY link_id, job_id ORDER BY n DESC LIMIT 200`).bind(now() - 30 * 86400, ...own.map((l) => l.id)).all();
+    const titles = new Map();
+    await Promise.all(
+      own.filter((l) => rows.some((r) => r.link_id === l.id)).slice(0, 10).map(async (l) => {
+        try {
+          for (const j of await boardJobs(l)) titles.set(l.id + ":" + j.easyApply.job, j.title);
+        } catch {}
+      }),
+    );
+    for (const r of rows) (byLink[r.link_id] ||= []).push({ job: r.job_id, title: titles.get(r.link_id + ":" + r.job_id) || "Closed or unlisted job", applications: r.n });
+  }
   return json({
     ready: await encryptionReady(env),
     providers: PROVIDERS,
     admin,
-    links: results.map((l) => linkPublic(l, { admin, mine: l.owner_id === data.user.id })),
+    links: results.map((l) => ({ ...linkPublic(l, { admin, mine: l.owner_id === data.user.id }), ...(byLink[l.id] ? { recent: byLink[l.id] } : {}) })),
   });
 }
 
 export async function onRequestPost({ request, env, data }) {
+  if (!canHire(data)) return fail("recruiter_only", 403);
   const { body, error } = await readJson(request, 8000);
   if (error) return error;
   const db = env.DB,

@@ -13,9 +13,19 @@ Easy Apply lets job seekers apply from The Looney Bin to jobs at companies that 
 - Limits: one Easy Apply per job, and 25 a day.
 - Lever doesn't share a company's extra questions with other sites, so Lever applications include the standard details only. A Greenhouse question that needs a file upload can't be answered through Easy Apply; the form says so and links to the company's own page.
 
+## Recruiter accounts
+
+Recruiters have their own account type and their own workspace, separate from the job search app:
+
+- **Sign up:** at `/recruiters/signup`, or choose **Recruiter** on the sign-up page. An invite made **For a recruiter** always creates a recruiter account.
+- **Sign in:** at `/recruiters/signin`, or choose **Recruiter** on the sign-in page. Recruiters always land in the recruiter workspace at `/recruiter`, and job seekers always land in the job search app, whichever sign-in page they used.
+- **What the workspace shows:** your connected companies, application counts (in all, the last 30 days, and per job), and your account settings.
+- **What recruiter accounts can't use:** resumes, saved jobs, tailoring, job alerts, connected apps or Easy Apply as an applicant. The server refuses these, not just the menus.
+- **The site owner:** a job seeker account with admin rights. It can also open the recruiter workspace from the account menu.
+
 ## For employers
 
-Connecting takes about 5 minutes, in **Account settings › Easy Apply for employers › Connect a company**:
+Connecting takes about 5 minutes, in the recruiter workspace › **Your companies** › **Connect a company**:
 
 1. **Paste your careers page or any job link.** The Looney Bin finds your Greenhouse or Lever job board, your company name, and how many jobs are open. You can also enter the board name by hand.
 2. **Create an apply-only key.** The form shows the exact steps for your hiring system, with a link to its guide. If someone else manages it, **Copy steps to send to your admin** copies the instructions for a message.
@@ -25,7 +35,7 @@ Connecting takes about 5 minutes, in **Account settings › Easy Apply for emplo
 
 New connections wait for the site owner's approval. Once live, you see how many applications were sent. If your key stops working, the connection pauses and shows the error. Press **New key** to fix it.
 
-**Inviting a recruiter:** the site owner creates an invite **For a recruiter** in Admin: people and invites. The invite link opens this setup right after sign-up, and the emailed invite explains Easy Apply.
+**Inviting a recruiter:** the site owner creates an invite **For a recruiter** in Admin: people and invites. The link opens the recruiter sign-up, the account is a recruiter account, and the workspace opens the connect form on the first visit.
 
 ## Site owner
 

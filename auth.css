@@ -47,3 +47,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "DM S
   .auth-main { padding: 22px 16px 40px; place-items: start center; }
   .auth-card { padding: 24px; }
 }
+
+/* Job seeker / recruiter tabs */
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #eef1ec; border-radius: 12px; padding: 4px; margin-bottom: 22px; }
+.auth-tabs a { text-align: center; padding: 9px 8px; border-radius: 9px; font-size: 14px; font-weight: 600; color: #5b6a60; text-decoration: none; }
+.auth-tabs a[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+body[data-as="recruiter"] .auth-side { background: linear-gradient(160deg, #2b3f5c 0%, #141f2f 100%); }

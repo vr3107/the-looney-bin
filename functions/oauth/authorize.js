@@ -67,6 +67,7 @@ export async function onRequestGet({ request, env }) {
   if (c.error) return c.error;
   const user = await getSessionUser(env.DB, request);
   if (!user) return Response.redirect(origin(request) + "/signin?next=" + encodeURIComponent(url.pathname + url.search), 302);
+  if (user.account_type === "recruiter") return page("Job seeker accounts only", `<h1>Use a job seeker account</h1><p class="sub">Connected apps work with job seeker accounts. You’re signed in as <b>${esc(user.email)}</b>, a recruiter account.</p>`, { status: 403 });
   const csrf = randomToken(24),
     host = new URL(c.redirectUri).host,
     wantsWrite = c.scope.includes("write"),
@@ -98,6 +99,7 @@ export async function onRequestPost({ request, env }) {
   if (c.error) return c.error;
   const user = await getSessionUser(env.DB, request);
   if (!user) return problem("You were signed out. Connect again from the app.");
+  if (user.account_type === "recruiter") return problem("Connected apps work with job seeker accounts.");
   const cookie = (request.headers.get("Cookie") || "").match(new RegExp(`(?:^|;\\s*)${CSRF_COOKIE}=([a-f0-9]{64})`))?.[1],
     csrf = p.get("csrf") || "";
   if (!cookie || !csrf || cookie !== (await sha256Hex(csrf + user.token_hash))) return problem("This page expired. Connect again from the app.");

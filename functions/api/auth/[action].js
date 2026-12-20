@@ -11,8 +11,8 @@ async function checkInvite(db, code) {
   const norm = normInvite(code);
   if (norm.length < 8) return "";
   const hash = await sha256Hex(norm),
-    row = await db.prepare("SELECT 1 FROM invites WHERE code_hash = ? AND uses < max_uses AND (expires_at IS NULL OR expires_at > ?)").bind(hash, now()).first();
-  return row ? hash : "";
+    row = await db.prepare("SELECT account_type FROM invites WHERE code_hash = ? AND uses < max_uses AND (expires_at IS NULL OR expires_at > ?)").bind(hash, now()).first();
+  return row ? { hash, type: row.account_type || "" } : "";
 }
 async function useInvite(db, hash) {
   const r = await db.prepare("UPDATE invites SET uses = uses + 1 WHERE code_hash = ? AND uses < max_uses AND (expires_at IS NULL OR expires_at > ?)").bind(hash, now()).run();
@@ -21,9 +21,12 @@ async function useInvite(db, hash) {
 async function gate(db, mode, invite) {
   if (mode === "closed") return { error: fail("signup_closed", 403) };
   if (mode !== "invite") return {};
-  const hash = await checkInvite(db, invite);
-  return hash ? { hash } : { error: fail("invite_invalid", 403) };
+  const found = await checkInvite(db, invite);
+  return found ? { hash: found.hash, inviteType: found.type } : { error: fail("invite_invalid", 403) };
 }
+// The account type: an invite made for a type decides it; otherwise the person's choice. The
+// first account (the site owner) is a job seeker account with admin rights.
+const accountTypeFor = (mode, g, asked) => (mode === "first" ? "seeker" : ["seeker", "recruiter"].includes(g.inviteType) ? g.inviteType : asked === "recruiter" ? "recruiter" : "seeker");
 async function signedIn(db, user, status = 200) {
   return json({ user: publicUser({ ...user, has_password: !!user.pw_hash || !!user.has_password }) }, status, { "Set-Cookie": await createSession(db, user.id) });
 }
@@ -44,9 +47,9 @@ async function signup({ request, env }) {
   if (g.error) return g.error;
   if (await db.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) return fail("email_taken", 409);
   if (g.hash && !(await useInvite(db, g.hash))) return fail("invite_invalid", 403);
-  const user = { id: uid(), email, name, role: mode === "first" ? "owner" : "user", ...(await hashPassword(body.password)) };
+  const user = { id: uid(), email, name, role: mode === "first" ? "owner" : "user", account_type: accountTypeFor(mode, g, body.accountType), ...(await hashPassword(body.password)) };
   try {
-    await db.prepare("INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, user.role, now()).run();
+    await db.prepare("INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, role, account_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, user.role, user.account_type, now()).run();
   } catch {
     return fail("email_taken", 409);
   }
@@ -109,8 +112,8 @@ async function google({ request, env }) {
       g = await gate(db, mode, body.invite);
     if (g.error) return g.error;
     if (g.hash && !(await useInvite(db, g.hash))) return fail("invite_invalid", 403);
-    user = { id: uid(), email, name: cleanName(claims.name) || email.split("@")[0], role: mode === "first" ? "owner" : "user" };
-    await db.prepare("INSERT INTO users (id, email, name, google_sub, role, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(user.id, email, user.name, claims.sub, user.role, now()).run();
+    user = { id: uid(), email, name: cleanName(claims.name) || email.split("@")[0], role: mode === "first" ? "owner" : "user", account_type: accountTypeFor(mode, g, body.accountType) };
+    await db.prepare("INSERT INTO users (id, email, name, google_sub, role, account_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, user.name, claims.sub, user.role, user.account_type, now()).run();
     await logEvent(db, request, user.id, "account_created");
   }
   if (user.disabled) return fail("account_suspended", 403);
