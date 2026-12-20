@@ -2,21 +2,38 @@
 // Uses the same prompt as /api/tailor (prompts-tailor.js). Every edit is checked on the server
 // (enforceEdits): unsupported tools or skills, protected lines and new numbers are dropped. The
 // before and after match % are computed by code. Nothing is saved until the person approves.
-import { complete } from "../runtime.js";
+import { runJson } from "../runtime.js";
 import { tailorPrompt } from "../prompts-tailor.js";
 import { enforceEdits, applyEdits } from "../validate.js";
+
+const BULLET = /^\s*(?:[•●▪*–-]|\d+[.)])\s+/;
+function splitRanges(lines) {
+  if (lines.filter((l) => String(l).trim()).length < 45) return [];
+  const mid = Math.floor(lines.length / 2),
+    isRole = (i) => !BULLET.test(String(lines[i]).trim()) && /\b(19|20)\d{2}\b|\bpresent\b/i.test(lines[i]) && String(lines[i]).trim().length < 140;
+  let split = -1;
+  for (let d = 0; d < lines.length / 4 && split < 0; d++) {
+    if (mid - d > 5 && isRole(mid - d)) split = mid - d;
+    else if (mid + d < lines.length - 5 && isRole(mid + d)) split = mid + d;
+  }
+  if (split < 0) split = mid;
+  return [
+    { from: 1, to: split },
+    { from: split + 1, to: lines.length },
+  ];
+}
 
 export default {
   id: "resume_optimization",
   version: "1.0.0",
-  // Focused edits (summary, skills, the 6-8 most relevant bullets) on the fast tier: a full rewrite
-  // with the quality model ran past what one Cloudflare request allows (live test). The Tailor resume
-  // screen still does full rewrites.
-  tier: "fast",
-  timeoutMs: 75_000,
+  // The same recipe as the Tailor resume screen, which people found more thorough: every bullet
+  // ("balanced"), the same providers in the same order (Groq first when configured, then the
+  // quality models), and a long resume split in two halves rewritten at the same time.
+  tier: "quality",
+  timeoutMs: 140_000,
   tools: ["ats_breakdown"],
   prompt: "tailor@legacy",
-  async run(ctx, { job, resume, job_profile, match, intensity = "light" }) {
+  async run(ctx, { job, resume, job_profile, match, intensity = "balanced" }) {
     const lines = resume.text.split("\n").slice(0, 400),
       // Which section each line is in (for protected lines).
       sectionAt = (() => {
@@ -33,18 +50,30 @@ export default {
         return (i) => map[i] || "";
       })();
     const missing = (match?.missing_must_haves || []).slice(0, 30),
-      user = JSON.stringify({
-        job: { title: job.title, company: job.company, location: job.location, description: job.description, targetRole: "" },
-        resumeLines: lines.map((l, i) => `L${i + 1}: ${l}`).join("\n"),
-        sectionsToTailor: ["summary", "skills", "experience", "projects"],
-        confirmedKeywords: [],
-        skillsNotInResume: missing,
-        ats: { targetScore: 90, jobCoreTitle: job_profile?.title_core || "", skillsAlreadyInResume: (match?.matched_skills || []).slice(0, 40), keywordsMissingFromResume: [] },
-        candidateFacts: "",
-        tailoringDirection: "",
-        roleChange: false,
-      });
-    const { parsed, model, provider } = await complete(ctx.env, { tier: "fast", system: tailorPrompt(intensity, "docx", false, null) + "\nFor this request return at most 14 edits: the summary, the skills lines and the most relevant bullets.", user, maxTokens: 3500, usage: ctx.usage, isUsable: (p) => Array.isArray(p?.edits) });
+      payload = (range) =>
+        JSON.stringify({
+          job: { title: job.title, company: job.company, location: job.location, description: job.description, targetRole: "" },
+          resumeLines: lines.map((l, i) => `L${i + 1}: ${l}`).join("\n"),
+          sectionsToTailor: ["summary", "skills", "experience", "projects"],
+          confirmedKeywords: [],
+          skillsNotInResume: missing,
+          ats: { targetScore: 90, jobCoreTitle: job_profile?.title_core || "", skillsAlreadyInResume: (match?.matched_skills || []).slice(0, 40), keywordsMissingFromResume: [] },
+          candidateFacts: "",
+          tailoringDirection: "",
+          roleChange: false,
+          editRange: range || undefined,
+        });
+    // Long resumes: two halves at once, split at a role line (as js/ai-tailoring.js tailorRanges does).
+    const ranges = splitRanges(lines),
+      calls = (ranges.length ? ranges : [null]).map((range) =>
+        runJson(ctx.env, tailorPrompt(intensity, "docx", false, range), payload(range), 8000, (p) => Array.isArray(p?.edits), { usage: ctx.usage }).then((r) => ({ ...r, edits: (r.parsed.edits || []).filter((e) => !range || (Number(e?.line) >= range.from && Number(e?.line) <= range.to)) })),
+      );
+    const parts = await Promise.allSettled(calls),
+      ok = parts.filter((p) => p.status === "fulfilled").map((p) => p.value);
+    if (!ok.length) throw parts[0].reason;
+    const parsed = { overview: ok[0].parsed.overview, edits: ok.flatMap((r) => r.edits) },
+      model = ok[0].model,
+      provider = ok[0].provider;
     const missingSkills = [...new Set([...(ctx.tools.ats_breakdown(job, resume.text)?.parts.skills.missing || []), ...missing])];
     const { kept, dropped } = enforceEdits(lines, parsed.edits, { job, sectionOf: sectionAt, missingSkills });
     const text = applyEdits(lines, kept).join("\n"),
@@ -52,7 +81,7 @@ export default {
       after = ctx.tools.ats_breakdown(job, text)?.score ?? null;
     return {
       output: { overview: String(parsed.overview || "").slice(0, 1200), edits: kept.map((e) => ({ ...e, original: lines[e.line - 1] })), dropped, before_score: before, after_score: after, tailored_text: text, base_resume_id: resume.id },
-      checks: { claims: (parsed.edits || []).length, dropped: dropped.length, reasons: [...new Set(dropped.map((d) => d.reason))] },
+      checks: { claims: (parsed.edits || []).length, dropped: dropped.length, reasons: [...new Set(dropped.map((d) => d.reason))], parts: parts.length, parts_failed: parts.length - ok.length },
       model,
       provider,
     };

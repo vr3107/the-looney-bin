@@ -52,6 +52,7 @@ async function tryProviders(providers, system, user, isUsable, usage, wantJson =
 }
 // Today's tailoring behavior (Groq first when configured, then the quality models).
 export function runJson(env, system, user, maxTokens, isUsable, opts = {}) {
+  // (also used by Resume Optimization: same providers and order as the Tailor resume screen)
   return tryProviders(aiProviders(env, maxTokens), system, user, isUsable, opts.usage);
 }
 // Agents: a tier's models on Workers AI first, Groq (if configured) as the last fallback.

@@ -30,7 +30,7 @@ doc in the project. This file tracks what is built.
 | `functions/_lib/ai/tools.js` | Owner-bound readers, scoring code, cached embeddings and profiles. No write tools |
 | `functions/_lib/ai/prompts.js` | Versioned prompts; untrusted text fenced as data |
 | `functions/_lib/ai/agents/*.js` | The agents and their deterministic fallbacks |
-| `functions/_lib/ai/orchestrator.js` | Workflows, budget (6 steps, 8 model calls, 25 s a step), daily quota, step rows |
+| `functions/_lib/ai/orchestrator.js` | Workflows, budget (6 steps, 12 model calls; 25 s a step, longer for tailoring), daily quota, step rows |
 | `functions/_lib/ai/tasks-service.js` | Start and read tasks (used by the API and MCP) |
 | `functions/_lib/ai/mock.js` | Local testing only (`AI_MOCK=1` in `.dev.vars`) |
 | `functions/api/ai/…` | `tasks`, `tasks/:id`, `tasks/:id/{feedback,cancel,approve}`, `status`, `admin/{usage,flags}` |
