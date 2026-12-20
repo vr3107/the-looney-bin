@@ -35,6 +35,7 @@ export async function onRequestPost({ request, env, data, params }) {
     { body, error } = await readJson(request, 2000);
   if (error) return error;
   if (params.action === "invite") {
+    // forEmployer: the invite link opens Easy Apply setup right after sign-up.
     const code = newCode(),
       uses = Math.max(1, Math.min(50, Math.round(Number(body.maxUses) || 1))),
       days = Math.max(1, Math.min(365, Math.round(Number(body.days) || 14)));
@@ -48,7 +49,7 @@ export async function onRequestPost({ request, env, data, params }) {
     // Emailed invites wait in the outbox until the scheduled job (job-alerts workflow) sends them.
     if (to) {
       if (!(await rateOk(db, `invite-email:${data.user.id}`, 30, 86400))) return fail("rate_limited", 429);
-      const link = `${new URL(request.url).origin}/signup?invite=${encodeURIComponent(code)}`;
+      const link = `${new URL(request.url).origin}/signup?invite=${encodeURIComponent(code)}${body.forEmployer === true ? "&next=%2F%23connect-company" : ""}`;
       stmts.push(db.prepare("INSERT INTO outbox (id, kind, to_email, payload, created_at) VALUES (?, 'invite', ?, ?, ?)").bind(crypto.randomUUID(), to, JSON.stringify({ code, link, from: data.user.name || "The Looney Bin admin", expires }), now()));
     }
     await db.batch(stmts);

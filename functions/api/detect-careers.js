@@ -34,16 +34,23 @@ export async function onRequestPost({ request }) {
   }
   if (!isPublicUrl(target)) return json({ found: null, error: "bad_url" });
   try {
-    const { r, finalUrl } = await fetchChecked(target, "text/html");
-    if (/myworkdayjobs\.com/i.test(finalUrl)) return json({ found: { unsupported: "Workday" } });
-    const html = (await readCapped(r)) + " " + finalUrl;
-    for (const [ats, re] of PATTERNS) {
-      const m = html.match(re);
-      if (m && !IGNORE.has(m[1].toLowerCase())) return json({ found: { ats, slug: decodeURIComponent(m[1]) } });
-    }
-    if (/myworkdayjobs\.com/i.test(html)) return json({ found: { unsupported: "Workday" } });
-    return json({ found: null });
+    return json({ found: await detectAts(target) });
   } catch (e) {
     return json({ found: null, error: e.message === "bad_url" ? "bad_url" : "unreachable" });
   }
+}
+const match = (text) => {
+  for (const [ats, re] of PATTERNS) {
+    const m = text.match(re);
+    if (m && !IGNORE.has(m[1].toLowerCase())) return { ats, slug: decodeURIComponent(m[1]) };
+  }
+  return /myworkdayjobs\.com/i.test(text) ? { unsupported: "Workday" } : null;
+};
+// The hiring system behind a link: read from the link itself when it's a job board address,
+// otherwise from the page (careers pages often embed the board). Also used by /api/employers.
+export async function detectAts(target) {
+  const direct = match(target.href);
+  if (direct) return direct;
+  const { r, finalUrl } = await fetchChecked(target, "text/html");
+  return match(finalUrl) || match(await readCapped(r));
 }

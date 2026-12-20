@@ -15,14 +15,17 @@ Easy Apply lets job seekers apply from The Looney Bin to jobs at companies that 
 
 ## For employers
 
-In **Account settings › Easy Apply for employers**, press **Connect a company**. Enter the company name, the hiring system, your job board name and an API key.
+Connecting takes about 5 minutes, in **Account settings › Easy Apply for employers › Connect a company**:
 
-| Hiring system | Board name | Key |
-|---|---|---|
-| Greenhouse | Job board token: the part after `boards.greenhouse.io/` | Configure › Dev Center › API Credential Management › Create new API key, type **Job board** |
-| Lever | Site name: the part after `jobs.lever.co/` | Settings › Integrations and API › API Credentials › Generate New Key (Super Admin), with only **Read posting**, **Read posting apply form** and **Apply to posting** |
+1. **Paste your careers page or any job link.** The Looney Bin finds your Greenhouse or Lever job board, your company name, and how many jobs are open. You can also enter the board name by hand.
+2. **Create an apply-only key.** The form shows the exact steps for your hiring system, with a link to its guide. If someone else manages it, **Copy steps to send to your admin** copies the instructions for a message.
+   - Greenhouse: Configure › Dev Center › API Credential Management › Create new API key, type **Job board**.
+   - Lever (Super Admin): Settings › Integrations and API › API Credentials › Generate New Key, with only **Read posting**, **Read posting apply form** and **Apply to posting**.
+3. **Paste the key and press Connect.** Extra spaces, quotes or a "Basic " prefix copied with the key are removed automatically.
 
 New connections wait for the site owner's approval. Once live, you see how many applications were sent. If your key stops working, the connection pauses and shows the error. Press **New key** to fix it.
+
+**Inviting a recruiter:** the site owner creates an invite **For a recruiter** in Admin: people and invites. The invite link opens this setup right after sign-up, and the emailed invite explains Easy Apply.
 
 ## Site owner
 

@@ -65,6 +65,15 @@ const text = (html) =>
     .trim()
     .slice(0, 12000);
 
+// The company name and open jobs on a board, for the connect form.
+export async function boardInfo(provider, board) {
+  const jobs = await boardJobs({ id: "check", provider, board, company: "" });
+  let company = "";
+  if (provider === "greenhouse") company = (await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}`).catch(() => ({}))).name || "";
+  if (!company) company = board.replace(/[-_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return { company: String(company).replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80), openJobs: jobs.length };
+}
+
 // Jobs on a connected board, in the app's job shape.
 export async function boardJobs(link) {
   if (link.provider === "greenhouse") {
