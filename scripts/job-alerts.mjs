@@ -316,6 +316,20 @@ function resetDoneHtml(m) {
     </div>
   </div></body></html>`;
 }
+// To the site owner: new feedback from a user.
+function feedbackHtml(m) {
+  const kind = { bug: "🐞 Bug", idea: "💡 Idea", question: "❓ Question", praise: "🎉 Praise", other: "💬 Feedback" }[m.feedbackKind] || "💬 Feedback";
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · FEEDBACK</div>
+    <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+      <h1 style="font-size:20px;margin:0 0 6px">${esc(kind)}${m.rating ? ` · ${"★".repeat(m.rating)}${"☆".repeat(5 - m.rating)}` : ""}</h1>
+      <div style="font-size:13px;color:#80877f;margin-bottom:12px">From ${esc(m.from)} (${m.accountType === "recruiter" ? "recruiter" : "job seeker"})${m.page ? ` · on ${esc(m.page)}` : ""}</div>
+      <p style="font-size:15px;line-height:1.55;white-space:pre-wrap;margin:0 0 14px">${esc(m.message)}</p>
+      <a href="${esc(m.site || SITE)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:10px;padding:11px 18px;font-weight:700">Open Admin › Feedback</a>
+    </div>
+  </div></body></html>`;
+}
 // To the site owner: a new company connection to review (and a reminder after 24 hours).
 const CHECK_TEXT = {
   matched: "✓ Their company website links to this job board.",
@@ -354,6 +368,7 @@ async function sendOutbox(items) {
     } else if (m.kind === "verify") ok = await deliver(m.to, `${m.code ? m.code + " is your" : "Confirm your"} work email code for The Looney Bin`, verifyHtml(m), `Confirm your work email${m.company ? " at " + m.company : ""} for your recruiter account on The Looney Bin:\n\n${m.link}\n\n${m.code ? "Or enter this code in your recruiter workspace: " + m.code + "\n\n" : ""}The link and code work once and expire in ${m.hours || 48} hours. If you didn't sign up, ignore this email.`);
     else if (m.kind === "reset") ok = await deliver(m.to, `${m.code} is your password reset code for The Looney Bin`, resetHtml(m), `Someone asked to reset the password for your The Looney Bin account. If it was you, choose a new password:\n\n${m.link}\n\nOr enter this code on the reset page: ${m.code}\n\nThe link and code work once and expire in ${m.minutes || 60} minutes. Never share this code. If you didn't ask for this, ignore this email; your password stays the same.`);
     else if (m.kind === "reset_done") ok = await deliver(m.to, "Your The Looney Bin password was changed", resetDoneHtml(m), `The password for your The Looney Bin account was just reset. Every device was signed out and connected apps were disconnected.\n\nIf this wasn't you, reset it again right away at ${SITE}/reset and tell the site admin.`);
+    else if (m.kind === "feedback") ok = await deliver(m.to, `New feedback (${m.feedbackKind || "other"}): ${String(m.message).replace(/\s+/g, " ").slice(0, 60)}`, feedbackHtml(m), `${m.from} (${m.accountType === "recruiter" ? "recruiter" : "job seeker"}) sent feedback (${m.feedbackKind || "other"})${m.rating ? ` · ${m.rating}/5` : ""}${m.page ? ` · on ${m.page}` : ""}:\n\n${m.message}\n\nSee all feedback in Admin › Feedback: ${m.site || SITE}`);
     else if (m.kind === "review") ok = await deliver(m.to, `${m.reminder ? "Reminder: " : ""}${m.company} is waiting for Easy Apply approval`, reviewHtml(m), reviewText(m));
     else continue;
     (ok ? sent : failed).push(m.id);

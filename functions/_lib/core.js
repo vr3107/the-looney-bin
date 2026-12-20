@@ -55,6 +55,9 @@ const SCHEMA = [
   // Forgot password: one reset at a time per account, a link and a 6-digit code, 60 minutes.
   `CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, code_hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS password_resets_email ON password_resets(email)`,
+  // Feedback from users (help button › Feedback). Status is set by the site owner.
+  `CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'seeker', kind TEXT NOT NULL, rating INTEGER, message TEXT NOT NULL, page TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS feedback_user ON feedback(user_id)`,
 ];
 let schemaReady;
 // Creates the tables on first use, so no manual database setup is needed.

@@ -255,7 +255,7 @@ async function remove({ request, env, data }) {
       // Job alerts and what they found.
       db.prepare("DELETE FROM alert_seen WHERE alert_id IN (SELECT id FROM job_alerts WHERE user_id = ?)").bind(user.id),
     ]
-      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens", "password_resets"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
+      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens", "password_resets", "feedback"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
       // Company connections this person added stop working with the account.
       .concat(db.prepare("DELETE FROM employer_links WHERE owner_id = ?").bind(user.id))
       .concat(db.prepare("DELETE FROM users WHERE id = ?").bind(user.id)),

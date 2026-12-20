@@ -48,7 +48,7 @@ function withinRateLimit(ip) {
     for (const [key, value] of requestsByIp) if (now - value.startedAt >= 60_000) requestsByIp.delete(key);
   return true;
 }
-function getModelText(result) {
+export function getModelText(result) {
   if (typeof result === "string") return result;
   if (typeof result?.response === "string") return result.response;
   if (typeof result?.output_text === "string") return result.output_text;
@@ -144,7 +144,7 @@ async function withShortRetry(call) {
   }
 }
 // Every configured provider/model, in the order they are tried.
-function aiProviders(env, maxTokens) {
+export function aiProviders(env, maxTokens) {
   const list = [];
   if (env.GROQ_API_KEY)
     for (const model of env.GROQ_MODEL ? [env.GROQ_MODEL] : DEFAULT_GROQ_MODELS)

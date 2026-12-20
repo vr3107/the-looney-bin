@@ -12,6 +12,15 @@ python3 -m http.server 8080
 
 Then open [http://localhost:8080](http://localhost:8080).
 
+## Help assistant and feedback
+
+A round **?** button (bottom right, for job seekers and recruiters) opens **Help**:
+
+- **Ask**: questions about using The Looney Bin, answered by Workers AI from the help guide in `functions/_lib/help-guide.js` (retrieval-augmented: only the guide sections that match the question go to the model, and only the ones for the person's account type). It can't see resumes, jobs or account data, never asks for secrets, and conversations aren't stored. Limits: 40 questions an hour, 200 a day. Without AI it answers with the closest guide section. When a message is a bug report, idea or praise, it offers **Send as feedback**.
+- **Feedback**: bug, idea, question or praise, an optional 1–5 rating, and a message. People see their own feedback, its status and any reply. The site owner gets an email for each one and manages them in **Admin › People and invites › Feedback from users** (status new / seen / planned / done, plus a reply). Deleting an account deletes its feedback.
+
+Keep `help-guide.js` up to date when features change; it is everything the assistant knows.
+
 ## Forgot password
 
 Job seekers and recruiters can reset a forgotten password from **Forgot password?** on the sign-in page (or `/reset`). They get an email with a link and a 6-digit code; either works once and expires in 60 minutes. A new request cancels the old one, and five wrong codes use it up. The page answers the same whether or not the email has an account, and requests are rate-limited per email and per network. The link's token travels in the `#fragment` and is removed from the address bar, so it never reaches server logs. A reset signs out every device, disconnects connected apps, and emails a "your password was changed" notice. Emails go out with the next site-email run (a minute or two when `GITHUB_DISPATCH_TOKEN` is set, otherwise up to about 10 minutes).
