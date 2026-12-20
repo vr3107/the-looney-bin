@@ -136,7 +136,9 @@ ${(us.usage || []).length ? `<table class="ai2-table"><thead><tr><th>Feature</th
   }).observe(document.body, { childList: true, subtree: true });
 })();
 
-// ---- Release 3: tailoring proposals, Easy Apply drafts, career advice
+// ---- Release 3: tailoring (opens the Tailor resume screen), Easy Apply drafts, career advice
+// (Tailoring proposals with approval exist on the server for the API and MCP: POST /api/ai/tasks
+// with type tailor_for_job, then /approve.)
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const api = async (path, body) => {
@@ -171,39 +173,6 @@ ${(us.usage || []).length ? `<table class="ai2-table"><thead><tr><th>Feature</th
     }
     return t || { status: "failed", error: r.data.error };
   }
-  const originalResumeId = (r) => (r ? r.baseResumeId || r.id : undefined);
-
-  // Tailoring proposal, inside the deep match panel of a saved job.
-  function proposalHtml(t) {
-    const r = t.result || {};
-    if (t.status === "failed" || !r.edits) return `<p class="ai2-err">${esc(ERR[t.error] || (t.status === "running" ? "Still working. Close this and run it again in a minute." : "No tailored version this time. The Tailor resume screen still works."))}</p>`;
-    if (!r.edits.length) return `<p class="ai2-lead">No safe changes to suggest for this job.${r.dropped?.length ? ` ${r.dropped.length} suggestion${r.dropped.length === 1 ? " was" : "s were"} removed because they added things your resume doesn't show.` : ""}</p>`;
-    const why = [...new Set((r.dropped || []).map((d) => d.reason))];
-    return `<div class="ai2-prop" data-task="${esc(t.id)}">
-<p class="ai2-lead">${esc(r.overview)}</p>
-<p class="ai2-meta">Match ${esc(r.before_score)}% → <b>${esc(r.after_score)}%</b> with every change below. ${r.dropped?.length ? `${r.dropped.length} other suggestion${r.dropped.length === 1 ? " was" : "s were"} removed: ${esc(why.join("; "))}.` : ""}</p>
-<ol class="ai2-edits">${r.edits
-      .map(
-        (e, i) => `<li><label class="ai2-keep"><input type="checkbox" data-i="${i}" checked> Keep</label>
-${e.op === "delete" ? `<del>${esc(e.original)}</del><small>Remove this line</small>` : `${e.op === "replace" ? `<del>${esc(e.original)}</del>` : `<small>New line after: ${esc(e.original)}</small>`}<textarea data-t="${i}" rows="2" maxlength="600">${esc(e.text)}</textarea>`}
-${e.reason ? `<small>${esc(e.reason)}</small>` : ""}</li>`,
-      )
-      .join("")}</ol>
-<button type="button" class="btn btn-primary ai2-approve">Save tailored version with this job</button><span class="ai2-msg" role="status"></span>
-<p class="ai2-note">Only the changes you keep are saved, as a separate tailored version; your original resume doesn't change. Anything you type is checked again before saving.</p></div>`;
-  }
-  async function approve(box) {
-    const p = box.querySelector(".ai2-prop"),
-      msg = p.querySelector(".ai2-msg"),
-      accept = [...p.querySelectorAll("[data-i]")].filter((c) => c.checked).map((c) => Number(c.dataset.i)),
-      edits = {};
-    for (const ta of p.querySelectorAll("[data-t]")) if (ta.value !== ta.defaultValue && accept.includes(Number(ta.dataset.t))) edits[ta.dataset.t] = ta.value;
-    if (!accept.length) return (msg.textContent = "Keep at least one change.");
-    msg.textContent = "Saving…";
-    const r = await api(`/api/ai/tasks/${encodeURIComponent(p.dataset.task)}/approve`, { accept, edits });
-    msg.textContent = r.ok ? `Saved: match ${r.data.saved?.match_before}% → ${r.data.saved?.match_after}%. Choose Load latest (or reload), then open Tailor resume to review or download it.` : r.data.message || ERR[r.data.error] || "Couldn't save. Try again.";
-    if (r.ok) p.querySelector(".ai2-approve").disabled = true;
-  }
   new MutationObserver(async () => {
     const out = document.querySelector("#modalroot .ai2 .ai2-box");
     if (!out || out.querySelector(".ai2-tailor") || out.dataset.r3) return;
@@ -211,22 +180,14 @@ ${e.reason ? `<small>${esc(e.reason)}</small>` : ""}</li>`,
     const head = document.querySelector("#modalroot .ai2");
     const fb = out.querySelector(".ai2-fb");
     if (!fb) return;
-    fb.insertAdjacentHTML("beforebegin", `<div class="ai2-tailor"><h4>Tailor for this job <small>AI drafts changes; you choose what to keep</small></h4><button type="button" class="btn ai2-draft">✦ Draft a tailored version</button><div class="ai2-tout"></div></div>`);
-    head.querySelector(".ai2-draft").onclick = async (e) => {
-      const btn = e.target,
-        tout = head.querySelector(".ai2-tout");
+    // Tailoring: the Tailor resume screen (every bullet, two halves sent from the browser, the
+    // browser's checks, side-by-side review). People found it more thorough than a server draft,
+    // and long rewrites finish there because each half is its own request.
+    fb.insertAdjacentHTML("beforebegin", `<div class="ai2-tailor"><h4>Tailor for this job <small>rewrites every bullet; you review each change side by side</small></h4><button type="button" class="btn ai2-draft">✦ Tailor my resume for this job</button></div>`);
+    head.querySelector(".ai2-draft").onclick = () => {
       const jobs = typeof data !== "undefined" ? data.jobs || [] : [],
-        job = jobs.find((j) => j.id === head.dataset.job) || null;
-      if (!job) return (tout.innerHTML = `<p class="ai2-err">${ERR.job_must_be_saved}</p>`);
-      btn.disabled = true;
-      btn.textContent = "Drafting every bullet… (up to 2 minutes)";
-      const resume = typeof jobResume === "function" ? jobResume(job) : null,
-        base = resume?.baseResumeId ? (data.resumes || []).find((x) => x.id === resume.baseResumeId) : resume;
-      const t = await runTask("tailor_for_job", { job_id: job.id, resume_id: originalResumeId(base) });
-      btn.disabled = false;
-      btn.textContent = "Draft again";
-      tout.innerHTML = proposalHtml(t);
-      tout.querySelector(".ai2-approve")?.addEventListener("click", () => approve(tout));
+        job = jobs.find((j) => j.id === head.dataset.job);
+      if (typeof window.tailorResume === "function") window.tailorResume(job ? job.id : head.dataset.job);
     };
   }).observe(document.body, { childList: true, subtree: true });
 

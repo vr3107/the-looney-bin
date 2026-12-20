@@ -26,14 +26,15 @@ function splitRanges(lines) {
 export default {
   id: "resume_optimization",
   version: "1.0.0",
-  // The same recipe as the Tailor resume screen, which people found more thorough: every bullet
-  // ("balanced"), the same providers in the same order (Groq first when configured, then the
-  // quality models), and a long resume split in two halves rewritten at the same time.
+  // Used by the API and MCP (the app's own button opens the Tailor resume screen, which rewrites
+  // every bullet from the browser). Live tests: one server request waiting on long full rewrites
+  // is cut off by Cloudflare, so this proposal is focused (summary, skills and the most relevant
+  // bullets), in two halves for long resumes, with the same providers as the Tailor screen.
   tier: "quality",
-  timeoutMs: 140_000,
+  timeoutMs: 90_000,
   tools: ["ats_breakdown"],
   prompt: "tailor@legacy",
-  async run(ctx, { job, resume, job_profile, match, intensity = "balanced" }) {
+  async run(ctx, { job, resume, job_profile, match, intensity = "light" }) {
     const lines = resume.text.split("\n").slice(0, 400),
       // Which section each line is in (for protected lines).
       sectionAt = (() => {
@@ -66,7 +67,7 @@ export default {
     // Long resumes: two halves at once, split at a role line (as js/ai-tailoring.js tailorRanges does).
     const ranges = splitRanges(lines),
       calls = (ranges.length ? ranges : [null]).map((range) =>
-        runJson(ctx.env, tailorPrompt(intensity, "docx", false, range), payload(range), 8000, (p) => Array.isArray(p?.edits), { usage: ctx.usage }).then((r) => ({ ...r, edits: (r.parsed.edits || []).filter((e) => !range || (Number(e?.line) >= range.from && Number(e?.line) <= range.to)) })),
+        runJson(ctx.env, tailorPrompt(intensity, "docx", false, range), payload(range), 4000, (p) => Array.isArray(p?.edits), { usage: ctx.usage }).then((r) => ({ ...r, edits: (r.parsed.edits || []).filter((e) => !range || (Number(e?.line) >= range.from && Number(e?.line) <= range.to)) })),
       );
     const parts = await Promise.allSettled(calls),
       ok = parts.filter((p) => p.status === "fulfilled").map((p) => p.value);

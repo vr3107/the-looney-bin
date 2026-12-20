@@ -42,7 +42,7 @@ doc in the project. This file tracks what is built.
 | Type | Agents | Ends with |
 | --- | --- | --- |
 | `match_analysis` | Job + Resume Intelligence → Matching Intelligence | Result in job details |
-| `tailor_for_job` | the above → Resume Optimization | `needs_approval`; `POST /api/ai/tasks/:id/approve { accept, edits }` saves the kept edits as a tailored version with the (saved) job, through the same save and invention check as MCP `save_tailored_resume` |
+| `tailor_for_job` (API and MCP; the app's button opens the Tailor resume screen, which rewrites every bullet from the browser) | the above → Resume Optimization (focused: summary, skills, most relevant bullets, two halves for long resumes, Tailor-screen providers) | `needs_approval`; `POST /api/ai/tasks/:id/approve { accept, edits }` saves the kept edits as a tailored version with the (saved) job, through the same save and invention check as MCP `save_tailored_resume` |
 | `application_draft` | Application Intelligence | Draft answers filled into the Easy Apply form; the person edits and submits |
 | `career_advice` | Career Advisor (gaps counted by code over up to 15 saved jobs) | Priorities, strengths, interview questions in My profile |
 
