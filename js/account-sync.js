@@ -323,7 +323,7 @@
   const msg = (r) => r.data.message || ERR[r.data.error] || "Something went wrong. Please try again.";
   const when = (t) => (t ? new Date(t * 1000).toLocaleDateString() : "—");
   function personRow(u) {
-    return `<div data-person="${esc(u.id)}"><span><b>${esc(u.name)}</b> · ${esc(u.email)}${u.role === "owner" ? ' · <i class="lb-badge">Admin</i>' : ""}${u.account_type === "recruiter" ? ' · <i class="lb-badge">Recruiter</i>' : ""}${u.disabled ? ' · <i class="lb-badge off">Suspended</i>' : ""}<br><span class="help">joined ${when(u.created_at)} · last sign-in ${when(u.last_login)}</span></span>${u.role === "owner" ? "" : `<button class="btn btn-sm" data-suspend="${esc(u.id)}" data-on="${u.disabled ? 0 : 1}">${u.disabled ? "Restore access" : "Suspend"}</button>`}</div>`;
+    return `<div data-person="${esc(u.id)}"><span><b>${esc(u.name)}</b> · ${esc(u.email)}${u.role === "owner" ? ' · <i class="lb-badge">Admin</i>' : ""}${u.account_type === "recruiter" ? ` · <i class="lb-badge">Recruiter</i>${u.company ? " " + esc(u.company) : ""}${u.email_verified ? " ✓" : " · email not confirmed"}` : ""}${u.disabled ? ' · <i class="lb-badge off">Suspended</i>' : ""}<br><span class="help">joined ${when(u.created_at)} · last sign-in ${when(u.last_login)}</span></span>${u.role === "owner" ? "" : `<button class="btn btn-sm" data-suspend="${esc(u.id)}" data-on="${u.disabled ? 0 : 1}">${u.disabled ? "Restore access" : "Suspend"}</button>`}</div>`;
   }
   async function openSettings(tab) {
     let admin = user.role === "owner" ? (await lbApi("/api/admin/overview")).data : null;

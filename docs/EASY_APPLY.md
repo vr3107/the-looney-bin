@@ -18,6 +18,9 @@ Easy Apply lets job seekers apply from The Looney Bin to jobs at companies that 
 Recruiters have their own account type and their own workspace, separate from the job search app:
 
 - **Sign up:** at `/recruiters/signup`, or choose **Recruiter** on the sign-up page. An invite made **For a recruiter** always creates a recruiter account.
+- **Company and work email:** recruiters sign up with their company's name and their work email at that company. Personal email services such as Gmail, Yahoo, Outlook.com and iCloud are refused, on the server as well as the page.
+- **Confirming the email:** a one-time link is emailed to the work address, valid for 48 hours. **Send the link again** replaces it, and only the newest link works. Until it's confirmed, the account can't connect companies; the server refuses, not just the page. Signing up with a Google work account counts as confirmed, since Google has already checked the address.
+- **What the site owner sees:** each recruiter's company and whether their work email is confirmed, both in the people list and next to every company connection waiting for approval.
 - **Sign in:** at `/recruiters/signin`, or choose **Recruiter** on the sign-in page. Recruiters always land in the recruiter workspace at `/recruiter`, and job seekers always land in the job search app, whichever sign-in page they used.
 - **What the workspace shows:** your connected companies, application counts (in all, the last 30 days, and per job), and your account settings.
 - **What recruiter accounts can't use:** resumes, saved jobs, tailoring, job alerts, connected apps or Easy Apply as an applicant. The server refuses these, not just the menus.
@@ -38,6 +41,8 @@ New connections wait for the site owner's approval. Once live, you see how many 
 **Inviting a recruiter:** the site owner creates an invite **For a recruiter** in Admin: people and invites. The link opens the recruiter sign-up, the account is a recruiter account, and the workspace opens the connect form on the first visit.
 
 ## Site owner
+
+- **Faster emails (optional):** site emails (invites and email confirmations) are sent by the job-alerts run, which comes every 10 minutes. Add a Cloudflare secret `GITHUB_DISPATCH_TOKEN` to send them within a minute or two. Use a fine-grained GitHub token with **Actions: Read and write** on this repository only; it can be the same kind as the one used by cron-job.org.
 
 - **Turning Easy Apply on:** add a Cloudflare Pages secret named `EMPLOYER_KEY_SECRET` (Settings › Variables and Secrets › Add, type Secret, Production) with a long random value (at least 32 characters). Keys are encrypted with it. If it's changed or deleted, saved keys can't be read and each company must add its key again.
 - **Approving companies:** approve connections in **People and invites › Easy Apply companies**. Approve only companies you trust, because applicants' resumes go to whichever hiring system the key belongs to.

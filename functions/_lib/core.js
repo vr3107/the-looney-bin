@@ -50,6 +50,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS employer_links (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, provider TEXT NOT NULL, board TEXT NOT NULL, company TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', key_sealed TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, approved_at INTEGER, last_error TEXT NOT NULL DEFAULT '', apps_sent INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, board))`,
   `CREATE TABLE IF NOT EXISTS easy_apply_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, link_id TEXT NOT NULL, job_id TEXT NOT NULL, ok INTEGER NOT NULL, status INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS easy_apply_user ON easy_apply_log (user_id, at)`,
+  // One-time email verification links (hashes only), for recruiter work emails.
+  `CREATE TABLE IF NOT EXISTS email_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
 ];
 let schemaReady;
 // Creates the tables on first use, so no manual database setup is needed.
@@ -65,6 +67,9 @@ export function ensureSchema(db) {
     // can fix the type of the account made with it.
     .then(() => db.prepare("ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'seeker'").run().catch(() => {}))
     .then(() => db.prepare("ALTER TABLE invites ADD COLUMN account_type TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+    // Recruiters: their company and whether their work email was confirmed.
+    .then(() => db.prepare("ALTER TABLE users ADD COLUMN company TEXT NOT NULL DEFAULT ''").run().catch(() => {}))
+    .then(() => db.prepare("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0").run().catch(() => {}))
     .catch(async (e) => {
       schemaReady = null;
       // The tables already exist and only the set-up write failed (for example the database's
@@ -143,10 +148,16 @@ export async function getSessionUser(db, request) {
   const hash = await sha256Hex(token),
     q = (cols) => db.prepare(`SELECT u.id, u.email, u.name, u.role, u.rev, u.google_sub, ${cols}u.pw_hash IS NOT NULL AS has_password, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`).bind(hash, now()).first();
   // Before the account_type column exists (its set-up write may be pending), everyone is a job seeker.
-  const row = await q("u.account_type, ").catch(() => q(""));
+  const row = await q("u.account_type, u.company, u.email_verified, ").catch(() => q(""));
   return row || null;
 }
-export const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, accountType: u.account_type === "recruiter" ? "recruiter" : "seeker", hasPassword: !!u.has_password, google: !!u.google_sub });
+export const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, accountType: u.account_type === "recruiter" ? "recruiter" : "seeker", company: u.company || "", emailVerified: !!u.email_verified, hasPassword: !!u.has_password, google: !!u.google_sub });
+// Personal email services: recruiters sign up with their company's email instead.
+const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|zohomail|yandex|tutanota|tuta|fastmail|hey|qq|163|126|rediffmail|inbox|hushmail|mailfence|duck|yopmail|mailinator|guerrillamail|10minutemail|tempmail|sharklasers)\.[a-z.]+$/i;
+export const isWorkEmail = (email) => {
+  const domain = String(email).split("@")[1] || "";
+  return domain.includes(".") && !FREE_MAIL.test(domain);
+};
 export const ACCOUNT_TYPES = ["seeker", "recruiter"];
 export const isRecruiter = (u) => u?.account_type === "recruiter";
 

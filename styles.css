@@ -3338,3 +3338,5 @@ body.rw { background: var(--bg, #f4f6f2); margin: 0; font-family: "DM Sans", sys
 .rw-card input:focus, .rw-card select:focus { outline: none; border-color: #2f5d46; box-shadow: 0 0 0 3px #315e4822; }
 .rw-card .help { font-size: 13px; }
 .rw-card .textlink { background: none; border: 0; padding: 4px 0; color: #2f5d46; font-weight: 600; cursor: pointer; font: inherit; font-size: 13px; }
+.rw-warn { border: 1px solid #f0c98a; background: #fffaf0; }
+.rw-ok { border: 1px solid #bfe3c9; background: #f3fbf5; }

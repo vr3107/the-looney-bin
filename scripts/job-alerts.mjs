@@ -262,22 +262,44 @@ function inviteHtml(m) {
     <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN</div>
     <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
       <h1 style="font-size:22px;margin:0 0 10px">You're invited to The Looney Bin</h1>
-      <p style="font-size:15px;line-height:1.55;color:#4a524a">${esc(m.from)} invited you to The Looney Bin: search jobs across hundreds of company career sites, see how well each one matches your resume, tailor your resume for a job, track your applications, and get alerts when a new matching job is posted.</p>
+      <p style="font-size:15px;line-height:1.55;color:#4a524a">${
+        m.recruiter
+          ? `${esc(m.from)} invited you to connect your company to The Looney Bin Easy Apply, so job seekers can apply to your open jobs in one step, straight into your Greenhouse or Lever account.`
+          : `${esc(m.from)} invited you to The Looney Bin: search jobs across hundreds of company career sites, see how well each one matches your resume, tailor your resume for a job, track your applications, and get alerts when a new matching job is posted.`
+      }</p>
       <a href="${esc(m.link)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:10px;padding:12px 20px;font-weight:700;margin:8px 0">Create your account</a>
       <p style="font-size:13px;color:#80877f;margin-top:14px">Or go to ${esc(SITE)}/signup and enter this invite code: <b style="color:#202720">${esc(m.code)}</b>${until ? `<br>The invite expires on ${esc(until)}.` : ""}</p>
     </div>
     <p style="font-size:12px;color:#80877f;margin-top:14px">If you weren't expecting this, you can ignore this email.</p>
   </div></body></html>`;
 }
+// Recruiters confirm their work email with this one-time link.
+function verifyHtml(m) {
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#2b3f5c;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · RECRUITERS</div>
+    <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+      <h1 style="font-size:22px;margin:0 0 10px">Confirm your work email</h1>
+      <p style="font-size:15px;line-height:1.55;color:#4a524a">Hi ${esc(m.name || "there")}, confirm that this is your work email${m.company ? ` at ${esc(m.company)}` : ""} to finish setting up your recruiter account. You can then connect your company's jobs to Easy Apply.</p>
+      <a href="${esc(m.link)}" style="display:inline-block;background:#2b3f5c;color:#fff;text-decoration:none;border-radius:10px;padding:12px 20px;font-weight:700;margin:8px 0">Confirm my email</a>
+      <p style="font-size:13px;color:#80877f;margin-top:14px">The link works once and expires in ${esc(String(m.hours || 48))} hours.</p>
+    </div>
+    <p style="font-size:12px;color:#80877f;margin-top:14px">If you didn't create a recruiter account on The Looney Bin, ignore this email and nothing will happen.</p>
+  </div></body></html>`;
+}
 async function sendOutbox(items) {
   const sent = [],
     failed = [];
   for (const m of items || []) {
-    if (m.kind !== "invite") continue;
-    const ok = await deliver(m.to, `${m.from} invited you to The Looney Bin`, inviteHtml(m), `${m.from} invited you to The Looney Bin.\n\nCreate your account: ${m.link}\n\nOr go to ${SITE}/signup and enter this invite code: ${m.code}`);
+    let ok;
+    if (m.kind === "invite") {
+      const what = m.recruiter ? "connect your company to The Looney Bin Easy Apply" : "join The Looney Bin";
+      ok = await deliver(m.to, `${m.from} invited you to The Looney Bin`, inviteHtml(m), `${m.from} invited you to ${what}.\n\nCreate your account: ${m.link}\n\nOr go to ${SITE}/signup and enter this invite code: ${m.code}`);
+    } else if (m.kind === "verify") ok = await deliver(m.to, "Confirm your work email for The Looney Bin", verifyHtml(m), `Confirm your work email${m.company ? " at " + m.company : ""} for your recruiter account on The Looney Bin:\n\n${m.link}\n\nThe link works once and expires in ${m.hours || 48} hours. If you didn't sign up, ignore this email.`);
+    else continue;
     (ok ? sent : failed).push(m.id);
   }
-  if (sent.length || failed.length) log(`invite emails: ${sent.length} sent, ${failed.length} failed`);
+  if (sent.length || failed.length) log(`site emails: ${sent.length} sent, ${failed.length} failed`);
   return { outboxSent: sent, outboxFailed: failed };
 }
 // The 6 PM recap: every job sent today, best match first, in one email.

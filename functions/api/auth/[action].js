@@ -1,5 +1,19 @@
 // Account endpoints: /api/auth/{config,me,signup,signin,google,signout,password,delete}
-import { json, fail, readJson, now, uid, sha256Hex, hashPassword, verifyPassword, normEmail, validEmail, passwordProblem, cleanName, createSession, clearCookie, sessionToken, publicUser, rateOk, clientIp, getSetting, logEvent } from "../../_lib/core.js";
+import { json, fail, readJson, now, uid, sha256Hex, hashPassword, verifyPassword, normEmail, validEmail, passwordProblem, cleanName, createSession, clearCookie, sessionToken, publicUser, rateOk, clientIp, getSetting, logEvent, randomToken, isWorkEmail } from "../../_lib/core.js";
+import { queueEmail } from "../../_lib/mail.js";
+
+// Recruiters: company name and a work email at that company, confirmed by a one-time link.
+const VERIFY_HOURS = 48;
+async function sendVerification(db, env, request, user) {
+  const token = randomToken(32),
+    t = now();
+  await db.batch([
+    db.prepare("DELETE FROM email_tokens WHERE user_id = ? OR expires_at < ?").bind(user.id, t),
+    db.prepare("INSERT INTO email_tokens (token_hash, user_id, email, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256Hex(token), user.id, user.email, t + VERIFY_HOURS * 3600),
+  ]);
+  await queueEmail(db, env, "verify", user.email, { link: `${new URL(request.url).origin}/api/auth/verify?token=${token}`, name: user.name, company: user.company || "", hours: VERIFY_HOURS });
+}
+const recruiterProblem = (email, company) => (!company || company.length < 2 ? fail("company_required") : !isWorkEmail(email) ? fail("work_email_required") : null);
 
 const normInvite = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 async function signupMode(db) {
@@ -46,14 +60,21 @@ async function signup({ request, env }) {
     g = await gate(db, mode, body.invite);
   if (g.error) return g.error;
   if (await db.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) return fail("email_taken", 409);
+  const type = accountTypeFor(mode, g, body.accountType),
+    company = type === "recruiter" ? cleanName(body.company) : "";
+  if (type === "recruiter") {
+    const bad = recruiterProblem(email, company);
+    if (bad) return bad;
+  }
   if (g.hash && !(await useInvite(db, g.hash))) return fail("invite_invalid", 403);
-  const user = { id: uid(), email, name, role: mode === "first" ? "owner" : "user", account_type: accountTypeFor(mode, g, body.accountType), ...(await hashPassword(body.password)) };
+  const user = { id: uid(), email, name, company, role: mode === "first" ? "owner" : "user", account_type: type, ...(await hashPassword(body.password)) };
   try {
-    await db.prepare("INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, role, account_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, user.role, user.account_type, now()).run();
+    await db.prepare("INSERT INTO users (id, email, name, pw_hash, pw_salt, pw_iter, role, account_type, company, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, name, user.pw_hash, user.pw_salt, user.pw_iter, user.role, user.account_type, company, now()).run();
   } catch {
     return fail("email_taken", 409);
   }
   await logEvent(db, request, user.id, "account_created");
+  if (type === "recruiter") await sendVerification(db, env, request, user);
   return signedIn(db, user, 201);
 }
 
@@ -111,9 +132,16 @@ async function google({ request, env }) {
     const mode = await signupMode(db),
       g = await gate(db, mode, body.invite);
     if (g.error) return g.error;
+    const type = accountTypeFor(mode, g, body.accountType),
+      company = type === "recruiter" ? cleanName(body.company) : "";
+    if (type === "recruiter") {
+      const bad = recruiterProblem(email, company);
+      if (bad) return bad;
+    }
     if (g.hash && !(await useInvite(db, g.hash))) return fail("invite_invalid", 403);
-    user = { id: uid(), email, name: cleanName(claims.name) || email.split("@")[0], role: mode === "first" ? "owner" : "user", account_type: accountTypeFor(mode, g, body.accountType) };
-    await db.prepare("INSERT INTO users (id, email, name, google_sub, role, account_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, user.name, claims.sub, user.role, user.account_type, now()).run();
+    // Google has already confirmed this email address.
+    user = { id: uid(), email, name: cleanName(claims.name) || email.split("@")[0], role: mode === "first" ? "owner" : "user", account_type: type, company, email_verified: type === "recruiter" ? 1 : 0 };
+    await db.prepare("INSERT INTO users (id, email, name, google_sub, role, account_type, company, email_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(user.id, email, user.name, claims.sub, user.role, user.account_type, company, user.email_verified, now()).run();
     await logEvent(db, request, user.id, "account_created");
   }
   if (user.disabled) return fail("account_suspended", 403);
@@ -153,6 +181,16 @@ async function signoutOthers({ request, env, data }) {
   return json({ ok: true, removed: r.meta.changes });
 }
 
+async function verifyResend({ request, env, data }) {
+  const db = env.DB,
+    u = data.user;
+  if (u.account_type !== "recruiter") return fail("not_needed");
+  if (u.email_verified) return json({ ok: true, verified: true });
+  if (!(await rateOk(db, "verify-resend:" + u.id, 5, 86400))) return fail("rate_limited", 429);
+  await sendVerification(db, env, request, u);
+  return json({ ok: true });
+}
+
 async function profile({ request, env, data }) {
   const { body, error } = await readJson(request, 2000);
   if (error) return error;
@@ -178,7 +216,7 @@ async function remove({ request, env, data }) {
       // Job alerts and what they found.
       db.prepare("DELETE FROM alert_seen WHERE alert_id IN (SELECT id FROM job_alerts WHERE user_id = ?)").bind(user.id),
     ]
-      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
+      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
       // Company connections this person added stop working with the account.
       .concat(db.prepare("DELETE FROM employer_links WHERE owner_id = ?").bind(user.id))
       .concat(db.prepare("DELETE FROM users WHERE id = ?").bind(user.id)),
@@ -186,7 +224,7 @@ async function remove({ request, env, data }) {
   return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
 }
 
-export async function onRequestGet({ params, env, data }) {
+export async function onRequestGet({ params, env, data, request }) {
   if (params.action === "config") {
     const mode = await signupMode(env.DB);
     return json({ signup: mode === "first" ? "open" : mode, firstAccount: mode === "first", googleClientId: env.GOOGLE_CLIENT_ID || "" });
@@ -198,9 +236,21 @@ export async function onRequestGet({ params, env, data }) {
     return json({ sessions: sessions.results.map((s) => ({ created_at: s.created_at, current: s.token_hash === data.user.token_hash })), events: events.results });
   }
   if (params.action === "me") return json(data.user ? { user: publicUser(data.user), rev: data.user.rev } : { user: null });
+  // The link in the verification email. Single use; works whether or not this browser is signed in.
+  if (params.action === "verify") {
+    const token = new URL(request.url).searchParams.get("token") || "",
+      t = now(),
+      row = /^[A-Za-z0-9_-]{40,50}$/.test(token) && (await env.DB.prepare("DELETE FROM email_tokens WHERE token_hash = ? RETURNING user_id, email, expires_at").bind(await sha256Hex(token)).first());
+    const to = (q) => new Response(null, { status: 302, headers: { Location: "/recruiter?" + q, "Cache-Control": "no-store" } });
+    if (!row || row.expires_at < t) return to("verify=expired");
+    // Only if the account still has the address the link was sent to.
+    const r = await env.DB.prepare("UPDATE users SET email_verified = 1 WHERE id = ? AND email = ?").bind(row.user_id, row.email).run();
+    if (r.meta.changes) await logEvent(env.DB, request, row.user_id, "email_verified");
+    return to(r.meta.changes ? "verified=1" : "verify=expired");
+  }
   return fail("not_found", 404);
 }
 export async function onRequestPost(context) {
-  const handler = { signup, signin, google, signout, password, profile, delete: remove, "signout-others": signoutOthers }[context.params.action];
+  const handler = { signup, signin, google, signout, password, profile, delete: remove, "signout-others": signoutOthers, "verify-resend": verifyResend }[context.params.action];
   return handler ? handler(context) : fail("not_found", 404);
 }

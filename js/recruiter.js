@@ -22,10 +22,47 @@
     $("rw-status").textContent = t;
     $("rw-status").classList.toggle("bad", !!bad);
   };
+  // A recruiter confirms their work email before connecting companies.
+  const verifiedNow = () => owner || user.emailVerified;
+  function verifyCard() {
+    let q = new URLSearchParams(location.search),
+      card = $("rw-verify");
+    if (q.has("verified") || q.has("verify")) history.replaceState(null, "", "/recruiter");
+    if (verifiedNow()) {
+      card.hidden = !q.has("verified");
+      card.className = "rw-card rw-ok";
+      card.innerHTML = `<h2>✓ Work email confirmed</h2><p class="help">${esc(user.email)} is confirmed${user.company ? ` for ${esc(user.company)}` : ""}. You can connect your company below.</p>`;
+      return;
+    }
+    card.hidden = false;
+    card.className = "rw-card rw-warn";
+    card.innerHTML = `<h2>Confirm your work email</h2><p>${q.get("verify") === "expired" ? "That link has expired or was already used. " : ""}We sent a link to <b>${esc(user.email)}</b>. Open it to confirm this is your email${user.company ? ` at ${esc(user.company)}` : ""}. Then you can connect your company.</p><p class="help">It can take a few minutes to arrive. Check your spam folder too.</p><div class="lb-row"><button class="btn btn-sm" id="rw-resend">Send the link again</button><span class="help" id="rw-resend-status" role="status"></span></div>`;
+    $("rw-resend").onclick = async () => {
+      $("rw-resend").disabled = true;
+      let r = await api("/api/auth/verify-resend", "POST", {});
+      $("rw-resend-status").textContent = r.ok ? `Sent to ${user.email}.` : r.data.error === "rate_limited" ? "You’ve asked for several links today. Try again tomorrow." : "Couldn’t send it. Try again in a minute.";
+    };
+  }
   async function refresh() {
+    verifyCard();
+    if (!verifiedNow()) {
+      $("lb-employers").innerHTML = '<p class="help">After you confirm your work email, you can connect your company’s Greenhouse or Lever jobs here.</p>';
+      return stats();
+    }
     await window.renderEmployerSettings($("lb-employers"), (t, bad) => (say(t, bad), stats()));
     stats();
   }
+  // Confirmed in another tab: pick it up when this tab is shown again.
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible" || verifiedNow()) return;
+    let r = await api("/api/auth/me");
+    if (r.data.user?.emailVerified) {
+      Object.assign(user, r.data.user);
+      localStorage.setItem(LB_USER_KEY, JSON.stringify(user));
+      history.replaceState(null, "", "/recruiter?verified=1");
+      refresh();
+    }
+  });
   async function stats() {
     let r = await api("/api/employers");
     if (!r.ok) return;
@@ -35,7 +72,7 @@
     $("rw-30").textContent = mine.reduce((a, l) => a + (l.recent || []).reduce((b, x) => b + x.applications, 0), 0);
     $("rw-all").textContent = mine.reduce((a, l) => a + (l.applications || 0), 0);
     // First visit: open the connect form straight away.
-    if (!mine.length && !refresh.opened && $("ea-connect-open") && $("ea-connect-form")?.hidden) {
+    if (!mine.length && verifiedNow() && !refresh.opened && $("ea-connect-open") && $("ea-connect-form")?.hidden) {
       refresh.opened = true;
       $("ea-connect-open").click();
     }
@@ -49,7 +86,7 @@
     if ($("lb-menu")) return $("lb-menu").remove();
     document.body.insertAdjacentHTML(
       "beforeend",
-      `<div id="lb-menu" class="lb-menu" role="menu"><div class="lb-menu-who"><b>${esc(user.name)} <i class="lb-badge">Recruiter</i></b><span>${esc(user.email)}</span></div><button role="menuitem" data-act="settings">Account settings</button><button role="menuitem" data-act="signout">Sign out</button></div>`,
+      `<div id="lb-menu" class="lb-menu" role="menu"><div class="lb-menu-who"><b>${esc(user.name)} <i class="lb-badge">Recruiter</i></b><span>${esc(user.email)}${user.company ? " · " + esc(user.company) : ""}</span></div><button role="menuitem" data-act="settings">Account settings</button><button role="menuitem" data-act="signout">Sign out</button></div>`,
     );
     $("lb-menu").onclick = async (e) => {
       let act = e.target.closest("[data-act]")?.dataset.act;
@@ -101,7 +138,7 @@
       location.replace("/signin?as=recruiter");
     };
     api("/api/auth/security").then((r) => {
-      const LABEL = { account_created: "Account created", signin: "Signed in", signin_google: "Signed in with Google", signin_failed: "Failed sign-in attempt (wrong password)", password_changed: "Password changed", signed_out_other_devices: "Signed out other devices", employer_connected: "Connected a company for Easy Apply" };
+      const LABEL = { account_created: "Account created", signin: "Signed in", signin_google: "Signed in with Google", signin_failed: "Failed sign-in attempt (wrong password)", password_changed: "Password changed", signed_out_other_devices: "Signed out other devices", employer_connected: "Connected a company for Easy Apply", email_verified: "Work email confirmed" };
       $("rw-activity").innerHTML = r.ok && r.data.events.length ? r.data.events.map((e) => `<div class="${e.type === "signin_failed" ? "warn" : ""}"><span><b>${esc(LABEL[e.type] || e.type)}</b><br><span class="help">${esc(e.ip)}</span></span><span class="help">${esc(new Date(e.at * 1000).toLocaleString())}</span></div>`).join("") : '<p class="help">No activity recorded yet.</p>';
     });
   }

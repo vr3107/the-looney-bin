@@ -17,7 +17,7 @@ export async function onRequestGet({ env, data }) {
   if (!canHire(data)) return fail("recruiter_only", 403);
   const admin = isOwner(data),
     { results } = admin
-      ? await env.DB.prepare("SELECT l.*, u.email AS owner_email FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id ORDER BY l.status = 'pending' DESC, l.created_at DESC LIMIT 500").all()
+      ? await env.DB.prepare("SELECT l.*, u.email AS owner_email, u.company AS owner_company, u.email_verified AS owner_verified FROM employer_links l LEFT JOIN users u ON u.id = l.owner_id ORDER BY l.status = 'pending' DESC, l.created_at DESC LIMIT 500").all()
       : await env.DB.prepare("SELECT * FROM employer_links WHERE owner_id = ? ORDER BY created_at DESC").bind(data.user.id).all();
   // Applications in the last 30 days for each of the person's own jobs (counts only).
   const own = results.filter((l) => l.owner_id === data.user.id),
@@ -92,12 +92,13 @@ export async function onRequestPost({ request, env, data }) {
     } else return fail("unknown_action");
     return json({ ok: true });
   }
-  // New connection.
+  // New connection: recruiters must have confirmed their work email first.
+  if (!isOwner(data) && !me.email_verified) return fail("email_not_verified", 403);
   if (!(await encryptionReady(env))) return fail("encryption_not_configured", 503);
   if (!(await rateOk(db, "employer-link:" + me.id, 10, 86400))) return fail("rate_limited", 429);
   const provider = String(body.provider || ""),
     board = String(body.board || "").trim(),
-    company = cleanText(body.company, 80),
+    company = cleanText(body.company || me.company, 80),
     contact = cleanText(body.contact, 200),
     key = cleanKey(body.key);
   if (!PROVIDERS[provider]) return fail("unknown_provider");

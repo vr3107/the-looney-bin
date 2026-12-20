@@ -15,6 +15,7 @@
     rate_limited: "Too many tries. Please wait a while and try again.",
     bad_url: "Paste a full web address, like https://careers.yourcompany.com.",
     recruiter_only: "Company connections are for recruiter accounts.",
+    email_not_verified: "Confirm your work email first: open the link we emailed you.",
   };
   const errText = (d) => ERR[d?.error] || "Something went wrong. Please try again.";
   // ---------- employers: connect a company (recruiter workspace) ----------
@@ -33,7 +34,7 @@
   };
   const plain = (h) => h.replace(/<[^>]+>/g, "");
   function linkRow(l, admin) {
-    return `<div data-link="${esc(l.id)}"><span><b>${esc(l.company)}</b> <span class="help">${esc(l.providerName)} · ${esc(l.board)}</span><br><span class="help">${esc(STATUS[l.status] || l.status)} · ${l.applications} application${l.applications === 1 ? "" : "s"} sent${admin && l.ownerEmail ? " · added by " + esc(l.ownerEmail) : ""}${l.contact ? " · " + esc(l.contact) : ""}</span>${l.lastError ? `<br><span class="help bad">${esc(l.lastError)}</span>` : ""}${
+    return `<div data-link="${esc(l.id)}"><span><b>${esc(l.company)}</b> <span class="help">${esc(l.providerName)} · ${esc(l.board)}</span><br><span class="help">${esc(STATUS[l.status] || l.status)} · ${l.applications} application${l.applications === 1 ? "" : "s"} sent${admin && l.ownerEmail ? ` · added by ${esc(l.ownerEmail)}${l.ownerCompany ? ` (${esc(l.ownerCompany)})` : ""} · ${l.ownerVerified ? "✓ work email confirmed" : "work email not confirmed"}` : ""}${l.contact ? " · " + esc(l.contact) : ""}</span>${l.lastError ? `<br><span class="help bad">${esc(l.lastError)}</span>` : ""}${
       l.recent?.length ? `<br><span class="help">Last 30 days: ${l.recent.slice(0, 6).map((r) => `${esc(r.title)} (${r.applications})`).join(" · ")}${l.recent.length > 6 ? ` · +${l.recent.length - 6} more` : ""}</span>` : ""
     }</span><span class="lb-row">${
       admin && l.status !== "approved" ? `<button class="btn btn-sm btn-primary" data-act="${l.status === "pending" ? "approve" : "resume"}">${l.status === "pending" ? "Approve" : "Resume"}</button>` : ""
@@ -101,7 +102,8 @@ ${d.admin ? '<p class="help">To bring a recruiter on, create an invite “For a 
       $("ea-key-steps").innerHTML = st.steps.map((x) => `<li>${x}</li>`).join("");
       $("ea-key-who").textContent = st.who;
       $("ea-key-help").href = st.help;
-      $("ea-co").value = f.company;
+      // The recruiter's own company name (from sign-up) is used; the board's name is shown above.
+      $("ea-co").value = window.LB_USER?.company || f.company;
       $("ea-step-key").hidden = $("ea-step-paste").hidden = false;
       $("ea-manual").hidden = true;
       $("ea-key").focus();

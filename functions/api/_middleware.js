@@ -4,7 +4,7 @@
 import { ensureSchema, fail, getSessionUser, sameOrigin, now } from "../_lib/core.js";
 import { verifyRunner } from "../_lib/alerts.js";
 
-const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/google", "/api/auth/config", "/api/auth/me", "/api/auth/signout"]);
+const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/google", "/api/auth/config", "/api/auth/me", "/api/auth/signout", "/api/auth/verify"]);
 const AI_DAILY_LIMIT = 60;
 // Job-seeker features: recruiter accounts get no access to resumes, saved jobs, tailoring, alerts,
 // connected apps or applying.

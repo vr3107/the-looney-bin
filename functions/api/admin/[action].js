@@ -1,5 +1,6 @@
 // Owner-only: invite codes, who can sign up, and the list of people with accounts.
 import { json, fail, readJson, now, sha256Hex, getSetting, logEvent, normEmail, validEmail, rateOk } from "../../_lib/core.js";
+import { sendSoon } from "../../_lib/mail.js";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function newCode() {
@@ -22,7 +23,7 @@ export async function onRequestGet({ request, env, data, params }) {
     db = env.DB,
     bind = (stmt, ...rest) => (q ? stmt.bind(like, ...rest) : stmt.bind(...rest));
   const [users, count, invites] = await db.batch([
-    bind(db.prepare(`SELECT id, name, email, role, account_type, disabled, created_at, last_login FROM users ${where} ORDER BY created_at, id LIMIT ${q ? "?2 OFFSET ?3" : "?1 OFFSET ?2"}`), PAGE + 1, offset),
+    bind(db.prepare(`SELECT id, name, email, role, account_type, company, email_verified, disabled, created_at, last_login FROM users ${where} ORDER BY created_at, id LIMIT ${q ? "?2 OFFSET ?3" : "?1 OFFSET ?2"}`), PAGE + 1, offset),
     bind(db.prepare(`SELECT COUNT(*) AS n FROM users ${where}`)),
     db.prepare("SELECT substr(code_hash, 1, 16) AS id, label, max_uses, uses, created_at, expires_at, account_type FROM invites ORDER BY created_at DESC LIMIT 200"),
   ]);
@@ -50,9 +51,10 @@ export async function onRequestPost({ request, env, data, params }) {
     if (to) {
       if (!(await rateOk(db, `invite-email:${data.user.id}`, 30, 86400))) return fail("rate_limited", 429);
       const link = `${new URL(request.url).origin}/signup?invite=${encodeURIComponent(code)}${body.forEmployer === true ? "&as=recruiter" : ""}`;
-      stmts.push(db.prepare("INSERT INTO outbox (id, kind, to_email, payload, created_at) VALUES (?, 'invite', ?, ?, ?)").bind(crypto.randomUUID(), to, JSON.stringify({ code, link, from: data.user.name || "The Looney Bin admin", expires }), now()));
+      stmts.push(db.prepare("INSERT INTO outbox (id, kind, to_email, payload, created_at) VALUES (?, 'invite', ?, ?, ?)").bind(crypto.randomUUID(), to, JSON.stringify({ code, link, from: data.user.name || "The Looney Bin admin", expires, recruiter: body.forEmployer === true }), now()));
     }
     await db.batch(stmts);
+    if (to) await sendSoon(db, env);
     return json({ code, emailed: !!to }, 201);
   }
   if (params.action === "revoke") {

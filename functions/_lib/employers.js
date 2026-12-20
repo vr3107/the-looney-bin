@@ -219,6 +219,8 @@ export const linkPublic = (l, { admin = false, mine = false } = {}) => ({
   applications: l.apps_sent || 0,
   lastError: mine || admin ? l.last_error || "" : undefined,
   ownerEmail: admin ? l.owner_email : undefined,
+  ownerCompany: admin ? l.owner_company || "" : undefined,
+  ownerVerified: admin ? !!l.owner_verified : undefined,
   contact: mine || admin ? l.contact || "" : undefined,
 });
 export const stamp = now;

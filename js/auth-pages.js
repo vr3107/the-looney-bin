@@ -18,7 +18,10 @@
     google_invalid: "Google sign-in didn’t work. Please try again.",
     accounts_not_configured: "Accounts aren’t set up on this site yet.",
     same_origin_required: "This request was blocked. Reload the page and try again.",
+    company_required: "Enter your company’s name.",
+    work_email_required: "Use your work email at your company (not Gmail, Yahoo, Outlook or another personal email). We’ll send a link to confirm it.",
   };
+  const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|zoho|zohomail|yandex|tutanota|tuta|fastmail|hey|qq|163|126|rediffmail|inbox|hushmail|mailfence|duck|yopmail|mailinator|guerrillamail|10minutemail|tempmail|sharklasers)\.[a-z.]+$/i;
   function show(message) {
     error.textContent = message;
     error.hidden = !message;
@@ -39,6 +42,8 @@
       tab.setAttribute("aria-selected", String(t === as));
     }
     let r = as === "recruiter";
+    document.querySelectorAll('[data-for="recruiter"]').forEach((n) => (n.hidden = !r));
+    $("email-label").textContent = r && signup ? "Work email" : "Email";
     $("auth-title").textContent = signup ? (r ? "Create a recruiter account" : "Create your account") : r ? "Recruiter sign in" : "Welcome back";
     $("auth-sub").textContent = signup ? (r ? "Connect your company’s jobs to Easy Apply in a few minutes." : "Start tracking your job search in a couple of minutes.") : r ? "Sign in to manage your companies and Easy Apply." : "Sign in to pick up where you left off.";
     document.title = (signup ? "Create your account" : "Sign in") + (r ? " · Recruiters" : "") + " · The Looney Bin";
@@ -105,6 +110,11 @@
     e.preventDefault();
     show("");
     let body = { email: $("f-email").value.trim(), password: $("f-password").value, accountType: as };
+    if (signup && as === "recruiter") {
+      body.company = $("f-company").value.trim();
+      if (body.company.length < 2) return show(MESSAGES.company_required);
+      if (FREE_MAIL.test(body.email.split("@")[1] || "")) return show(MESSAGES.work_email_required);
+    }
     if (signup) {
       body.name = $("f-name").value.trim();
       body.invite = $("f-invite")?.value.trim() || "";
@@ -134,9 +144,9 @@
         client_id: config.googleClientId,
         callback: async (res) => {
           show("");
-          let r = await lbApi("/api/auth/google", { method: "POST", body: { credential: res.credential, invite: $("f-invite")?.value.trim() || invite, accountType: as } }).catch(() => null);
+          let r = await lbApi("/api/auth/google", { method: "POST", body: { credential: res.credential, invite: $("f-invite")?.value.trim() || invite, accountType: as, company: $("f-company")?.value.trim() || "" } }).catch(() => null);
           if (r?.ok) return enter(r.data.user);
-          show(r?.data.error === "invite_invalid" ? "This Google account doesn’t have an account here yet. Sign up with an invite code first." : MESSAGES[r?.data.error] || "Google sign-in didn’t work. Please try again.");
+          show(r?.data.error === "company_required" || r?.data.error === "work_email_required" ? MESSAGES[r.data.error] : r?.data.error === "invite_invalid" ? "This Google account doesn’t have an account here yet. Sign up with an invite code first." : MESSAGES[r?.data.error] || "Google sign-in didn’t work. Please try again.");
         },
       });
       google.accounts.id.renderButton($("google-btn"), { theme: "outline", size: "large", width: 340, text: signup ? "signup_with" : "signin_with" });
