@@ -46,7 +46,7 @@ doc in the project. This file tracks what is built.
 2. Matching Intelligence: the score is `atsBreakdown()`, the number on the job card. Embeddings
    (`@cf/baai/bge-base-en-v1.5`, query instruction on requirements) look for requirements the score
    counts as missing that a resume line describes in other words (cosine ≥ `AI_SEMANTIC_MIN`,
-   default 0.72, to be tuned on real pairs). These are shown as "possible matches; check each",
+   default 0.64, calibrated on live pairs; named tools are never matched by meaning). These are shown as "possible matches; check each",
    with the resume line, and never change the score.
 3. Any failure, timeout or switched-off agent uses its deterministic fallback; the step row says so.
 
@@ -57,7 +57,7 @@ doc in the project. This file tracks what is built.
 | `AI_V2` (Pages variable, or Admin › AI) | `off`, `owner`, `on` | `owner` |
 | `AI_AGENTS_OFF` | agent ids, comma-separated | none |
 | `AI_MODEL_FAST`, `AI_MODEL_QUALITY`, `AI_MODEL_EMBED` | model ids | see `models.js` |
-| `AI_SEMANTIC_MIN` | 0–1 | 0.72 |
+| `AI_SEMANTIC_MIN` | 0–1 | 0.64 |
 | `AI_DAILY_LIMIT` | model calls per person per day, shared with tailoring | 60 |
 
 ## Tests

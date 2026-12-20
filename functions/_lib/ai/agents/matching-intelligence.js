@@ -5,9 +5,11 @@
 // doesn't change. No completion model is used.
 import { cosine } from "../runtime.js";
 
-// Cosine similarity needed to call a requirement and a resume line related. A starting value for
-// bge-base-en-v1.5 with its query instruction; tune it with AI_SEMANTIC_MIN after checking real pairs.
-const MIN = 0.72;
+// Cosine similarity needed to call a requirement and a resume line related (bge-base-en-v1.5 with its
+// query instruction). Calibrated on live pairs: real concept matches scored 0.64-0.68 ("database
+// conversion" ↔ "converting legacy SAS scripts and Hive queries"). Tune with AI_SEMANTIC_MIN using
+// the near misses shown to admins.
+const MIN = 0.64;
 // bge models expect this instruction before a short search query (not before the passages).
 const QUERY = "Represent this sentence for searching relevant passages: ";
 
@@ -15,7 +17,7 @@ export default {
   id: "matching_intelligence",
   version: "1.0.0",
   tier: "embed",
-  tools: ["ats_breakdown", "embed"],
+  tools: ["ats_breakdown", "embed", "is_named_tool"],
   prompt: null,
   async run(ctx, { job, resume, job_profile, resume_profile }) {
     const b = ctx.tools.ats_breakdown(job, resume.text),
@@ -24,9 +26,12 @@ export default {
       wanted = [...(job_profile?.must_have || []).map((m) => ({ ...m, must: true })), ...(job_profile?.nice_to_have || []).map((m) => ({ ...m, must: false }))],
       seen = new Set(),
       reqs = [];
-    for (const r of [...wanted, ...b.parts.skills.missing.map((s) => ({ skill: s, must: b.parts.skills.missingRequired.includes(s) }))]) {
+    // Only concepts the AI read from the posting are matched by meaning. Named tools and products
+    // from the skills dictionary (SQL Server, Kafka) need the word itself, as the score requires:
+    // "PostgreSQL" is close in meaning to "SQL Server" but isn't it.
+    for (const r of wanted.filter((w) => w.source === "ai")) {
       const k = r.skill.toLowerCase();
-      if (matched.has(k) || seen.has(k)) continue;
+      if (matched.has(k) || seen.has(k) || ctx.tools.is_named_tool?.(r.skill)) continue;
       seen.add(k);
       reqs.push(r);
     }

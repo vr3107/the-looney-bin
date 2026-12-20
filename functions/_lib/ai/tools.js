@@ -34,6 +34,11 @@ export function bindTools(env, user, usage) {
       return { id: r.id, name: resumeName(r), text: clip(resumeText(r), MAX_RESUME) };
     },
     ats_breakdown: (job, text) => atsBreakdown(job, text),
+    // True when the whole name is a tool or product in the scoring dictionary ("sql server", "kafka").
+    is_named_tool: (skill) => {
+      const k = String(skill || "").toLowerCase().trim();
+      return !!k && atsJobProfile({ title: "", description: `${k}.` }).skills.some((s) => s.term === k);
+    },
     job_rules: (job) => atsJobProfile(job),
     resume_sections: (text) => atsResumeSections(text),
     resume_years: (text) => atsResumeYears(text),

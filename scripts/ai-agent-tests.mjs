@@ -17,6 +17,7 @@ export default async function () {
     resume_sections: core.atsResumeSections,
     resume_years: core.atsResumeYears,
     ats_breakdown: core.atsBreakdown,
+    is_named_tool: (s) => core.atsJobProfile({ title: "", description: `${String(s).toLowerCase()}.` }).skills.some((x) => x.term === String(s).toLowerCase().trim()),
     cache_get: async (k, key) => cache.get(key) || null,
     cache_set: async (k, key, o, v) => cache.set(key, v),
     embed: async (texts) => ({ vectors: (await mockAI().run("e", { text: texts })).data.map((v) => Float32Array.from(v)), cached: 0 }),
@@ -39,6 +40,8 @@ export default async function () {
   ok(m.output.score === core.atsBreakdown(job, resume.text).score, `match: score is the deterministic score (${m.output.score})`);
   ok(m.output.semantic.some((s) => /integration/i.test(s.requirement) && /ETL/.test(s.evidence)), "match: 'data integration' found as ETL pipelines");
   ok(m.output.missing_must_haves.includes("Kafka") || m.output.missing_must_haves.includes("kafka"), "match: Kafka still a missing must-have");
+  ok(!m.output.semantic.some((s) => /kafka|sql server/i.test(s.requirement)), "match: named tools are never matched by meaning");
+  ok(tools.is_named_tool("SQL Server") && tools.is_named_tool("Kafka") && !tools.is_named_tool("Database Migration"), "match: tool names told apart from concepts");
   const f = AGENTS.matching_intelligence.fallback(ctx, { job, resume });
   ok(f.output.semantic.length === 0 && f.output.score === m.output.score, "match: fallback keeps the score, no semantic claims");
   // A model returning garbage falls back cleanly.
