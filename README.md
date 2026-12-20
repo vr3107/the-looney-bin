@@ -16,6 +16,10 @@ Then open [http://localhost:8080](http://localhost:8080).
 
 The Looney Bin has an MCP server at `https://the-looney-bin.pages.dev/mcp`. AI apps that support remote MCP servers can connect to it: search jobs, explain match scores, update the tracker, and draft tailored resumes that you review in the app. Add it as a custom connector in Claude; in Meta Muse, ask it to build a custom connector to that address. Then sign in and press **Allow**. You choose read-only access or read and changes. Remove a connection any time under Account settings › Connected apps. See [docs/MCP.md](docs/MCP.md) for the tools, rules and security.
 
+## Easy Apply
+
+Companies that use Greenhouse or Lever can connect their hiring system with an apply-only key in **Account settings › Easy Apply for employers**. After the site owner approves a connection, the company's open jobs show an **⚡ Easy Apply** button. Job seekers review a prefilled form, choose a resume (tailored versions first), and press Submit. The application lands in the company's hiring system and the job moves to Applied in the tracker. Keys are stored encrypted with the `EMPLOYER_KEY_SECRET` Cloudflare secret, which must be set to turn Easy Apply on. See [docs/EASY_APPLY.md](docs/EASY_APPLY.md).
+
 ## Job alerts
 
 Under **Job alerts**, pick a resume, the job titles to watch, a location and a match level (60–95%). New postings are checked about every 15 minutes, even when the site is closed, from the same sources and with the same match scoring as **Find roles**. Every new job at or above your level is sent to you individually, as a phone/browser notification and an email, with the job title, company, match % and a link to the posting. Matches are sent as soon as they're found between 6 AM and 6 PM in your time zone; anything found overnight comes together in one email (and one round of notifications) at 6 AM, and at 6 PM a recap email lists every job sent that day. Only newly posted jobs are sent (posted in the last 2 days), each once; the first check of a new alert only sends jobs posted in the last day.

@@ -3287,3 +3287,16 @@ svg.where-ico {
 .rc-note { background: rgba(80, 120, 220, 0.09); }
 .rc-warn { background: rgba(230, 150, 30, 0.14); }
 .rc-ok { background: rgba(40, 170, 90, 0.12); }
+
+/* Easy Apply */
+.ea-modal { max-width: 640px; }
+.ea-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 560px) { .ea-grid { grid-template-columns: 1fr; } }
+.ea-multi { border: 1px solid var(--line, #e3e3e3); border-radius: 10px; padding: 8px 12px; }
+.ea-multi legend { font-size: 13px; font-weight: 600; padding: 0 4px; }
+.ea-multi label { display: flex; align-items: center; gap: 8px; font-weight: normal; margin: 4px 0; font-size: 14px; }
+.ea-multi input[type="checkbox"], .ea-consent input[type="checkbox"] { width: auto; margin: 0; flex: none; }
+.ea-consent { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; font-size: 14px; }
+.ea-blocker, .help.bad { color: #9b2c1d; }
+.ea-connect { margin-top: 8px; }
+#ea-connect-form { margin-top: 8px; }

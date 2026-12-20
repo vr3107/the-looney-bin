@@ -133,6 +133,7 @@ Other data builders (run by hand when the data needs a refresh):
 | Job cards and window | `job-cards.js`, `job-details.js`, `job-resume-tools.js`, `save-button.js`, `add-job-link.js` | `api/job-from-link.js` |
 | Resumes | `resume-library.js`, `profile-resumes.js`, `resume-analysis.js`, `resume-matching.js`, `resume-formats.js`, `docx-export.js`, `resume-readers.js` | `api/files/[id].js` |
 | Connected apps (MCP) | `account-sync.js` (Connected apps in Account settings), `auth-pages.js` (sign-in returns to the consent page) | `mcp.js`, `oauth/authorize.js`, `oauth/token.js`, `oauth/register.js`, `oauth/revoke.js`, `.well-known/*`, `api/connections.js`, `_lib/oauth.js`, `_lib/mcp-tools.js`, `_lib/match-core.generated.js` |
+| Easy Apply | `easy-apply.js` (button, form, employer and approval screens), `account-sync.js` (settings sections) | `api/employers.js`, `api/easy-apply/[action].js`, `_lib/employers.js` |
 | Scoring and tailoring | `ats-score.js`, `ai-tailoring.js`, `tailor-studio.js`, `tailored-resume-editor.js`, `tailoring-controls.js`, `cover-letter.js` | `api/tailor.js` |
 | Tracking | `application-history.js`, `app-core.js` | |
 | Accounts | `auth-pages.js`, `account-boot.js`, `account-store.js`, `account-sync.js` | `api/_middleware.js`, `api/auth/[action].js`, `api/admin/[action].js`, `api/state.js`, `_lib/core.js`, `_lib/net.js` |
@@ -191,7 +192,7 @@ The browser files are plain scripts that share one global scope, so **order matt
 6. `save-button.js` · `job-cards.js` · `place-search.js`
 7. `resume-library.js` · `resume-analysis.js` · `docx-export.js` · `resume-formats.js` · `resume-readers.js` (every file type, reading check)
 8. `application-history.js` · `tailored-resume-editor.js` · `job-resume-tools.js` · `tailoring-controls.js`
-9. `ats-score.js` · `ai-tailoring.js` · `cover-letter.js` · `tailor-studio.js`
+9. `ats-score.js` · `ai-tailoring.js` · `cover-letter.js` · `tailor-studio.js` · `job-alerts.js` · `easy-apply.js`
 10. `account-sync.js` — last: starts syncing once everything else is ready
 
 Steps 2–10 use `defer`, so they run after the page is parsed, in this order.

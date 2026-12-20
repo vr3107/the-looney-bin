@@ -45,6 +45,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, grant_id TEXT NOT NULL, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, grant_id TEXT NOT NULL, scope TEXT NOT NULL, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens (grant_id)`,
+  // Easy Apply: companies' hiring-system connections (key stored encrypted; see _lib/employers.js)
+  // and a record of each application sent, for limits and the company's count.
+  `CREATE TABLE IF NOT EXISTS employer_links (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, provider TEXT NOT NULL, board TEXT NOT NULL, company TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', key_sealed TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, approved_at INTEGER, last_error TEXT NOT NULL DEFAULT '', apps_sent INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, board))`,
+  `CREATE TABLE IF NOT EXISTS easy_apply_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, link_id TEXT NOT NULL, job_id TEXT NOT NULL, ok INTEGER NOT NULL, status INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS easy_apply_user ON easy_apply_log (user_id, at)`,
 ];
 let schemaReady;
 // Creates the tables on first use, so no manual database setup is needed.
