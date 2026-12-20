@@ -52,6 +52,9 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS easy_apply_user ON easy_apply_log (user_id, at)`,
   // One-time email verification links (hashes only), for recruiter work emails.
   `CREATE TABLE IF NOT EXISTS email_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+  // Forgot password: one reset at a time per account, a link and a 6-digit code, 60 minutes.
+  `CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, code_hash TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS password_resets_email ON password_resets(email)`,
 ];
 let schemaReady;
 // Creates the tables on first use, so no manual database setup is needed.

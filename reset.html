@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Reset your password · The Looney Bin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="auth.css" />
+  </head>
+  <body data-mode="reset">
+    <div class="auth">
+      <aside class="auth-side">
+        <a class="auth-brand" href="/signin"><span aria-hidden="true">✳</span> The <em>Looney Bin</em></a>
+        <div class="auth-pitch"><h1>Locked out? It happens.</h1>
+          <ul>
+            <li><b>We email you a link and a code</b>Use either one. Both work once and expire in 60 minutes.</li>
+            <li><b>Every device is signed out</b>After a reset, old sessions and connected apps stop working.</li>
+            <li><b>Same for job seekers and recruiters</b>Your account type and everything in it stay as they are.</li>
+          </ul>
+        </div>
+        <p class="auth-foot">We never show whether an email has an account.</p>
+      </aside>
+      <main class="auth-main">
+        <form class="auth-card" id="reset-form" novalidate>
+          <h2 id="r-title">Reset your password</h2>
+          <p class="auth-sub" id="r-sub">Enter the email you sign in with. We’ll send a reset link and a 6-digit code.</p>
+          <div class="auth-ok" id="r-ok" role="status" hidden></div>
+          <label class="auth-field" id="r-email-field"><span>Email</span><input id="r-email" type="email" autocomplete="email" inputmode="email" maxlength="254" required /></label>
+          <label class="auth-field" id="r-code-field" hidden>6-digit code from the email<input id="r-code" class="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" /></label>
+          <label class="auth-field" id="r-pw-field" hidden>New password
+            <span class="auth-pw"><input id="r-password" type="password" autocomplete="new-password" maxlength="200" /><button type="button" id="pw-toggle" aria-label="Show password">Show</button></span>
+            <small>At least 10 characters. A few random words work well.</small>
+          </label>
+          <div class="auth-error" id="r-error" role="alert" hidden></div>
+          <button class="auth-submit" id="r-submit" type="submit">Send reset email</button>
+          <p class="auth-switch"><a id="r-back" href="/signin">Back to sign in</a> · <a id="r-again" href="#" hidden>Send a new email</a></p>
+        </form>
+      </main>
+    </div>
+    <script src="js/reset-password.js"></script>
+  </body>
+</html>

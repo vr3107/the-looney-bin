@@ -288,6 +288,34 @@ function verifyHtml(m) {
     <p style="font-size:12px;color:#80877f;margin-top:14px">If you didn't create a recruiter account on The Looney Bin, ignore this email and nothing will happen.</p>
   </div></body></html>`;
 }
+// Forgot password: a one-time link and code, then a notice once the password is changed.
+function resetHtml(m) {
+  const color = m.recruiter ? "#2b3f5c" : "#315e48";
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:${color};font-weight:700;letter-spacing:.04em">THE LOONEY BIN${m.recruiter ? " · RECRUITERS" : ""}</div>
+    <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+      <h1 style="font-size:22px;margin:0 0 10px">Reset your password</h1>
+      <p style="font-size:15px;line-height:1.55;color:#4a524a">Hi ${esc(m.name || "there")}, someone asked to reset the password for your account. If it was you, choose a new one:</p>
+      <a href="${esc(m.link)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;border-radius:10px;padding:12px 20px;font-weight:700;margin:8px 0">Choose a new password</a>
+      <p style="font-size:15px;color:#4a524a;margin:14px 0 4px">Or enter this code on the reset page:</p>
+      <div style="font:700 28px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:6px;color:#202720;background:#f2f4f7;border-radius:10px;padding:12px 16px;display:inline-block">${esc(m.code)}</div>
+      <p style="font-size:13px;color:#80877f;margin-top:14px">The link and code work once and expire in ${esc(String(m.minutes || 60))} minutes. Never share this code; The Looney Bin will never ask you for it.</p>
+    </div>
+    <p style="font-size:12px;color:#80877f;margin-top:14px">If you didn't ask for this, ignore this email. Your password stays the same.</p>
+  </div></body></html>`;
+}
+function resetDoneHtml(m) {
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720">
+  <div style="max-width:560px;margin:0 auto;padding:24px">
+    <div style="font-size:13px;color:#315e48;font-weight:700;letter-spacing:.04em">THE LOONEY BIN</div>
+    <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+      <h1 style="font-size:21px;margin:0 0 10px">Your password was changed</h1>
+      <p style="font-size:15px;line-height:1.55;color:#4a524a">Hi ${esc(m.name || "there")}, the password for your account was just reset. Every device was signed out and connected apps were disconnected.</p>
+      <p style="font-size:15px;line-height:1.55;color:#4a524a">If this wasn't you, reset your password again right away at <a href="${esc(SITE)}/reset" style="color:#315e48">${esc(SITE)}/reset</a> and tell the site admin.</p>
+    </div>
+  </div></body></html>`;
+}
 // To the site owner: a new company connection to review (and a reminder after 24 hours).
 const CHECK_TEXT = {
   matched: "✓ Their company website links to this job board.",
@@ -324,6 +352,8 @@ async function sendOutbox(items) {
       const what = m.recruiter ? "connect your company to The Looney Bin Easy Apply" : "join The Looney Bin";
       ok = await deliver(m.to, `${m.from} invited you to The Looney Bin`, inviteHtml(m), `${m.from} invited you to ${what}.\n\nCreate your account: ${m.link}\n\nOr go to ${SITE}/signup and enter this invite code: ${m.code}`);
     } else if (m.kind === "verify") ok = await deliver(m.to, `${m.code ? m.code + " is your" : "Confirm your"} work email code for The Looney Bin`, verifyHtml(m), `Confirm your work email${m.company ? " at " + m.company : ""} for your recruiter account on The Looney Bin:\n\n${m.link}\n\n${m.code ? "Or enter this code in your recruiter workspace: " + m.code + "\n\n" : ""}The link and code work once and expire in ${m.hours || 48} hours. If you didn't sign up, ignore this email.`);
+    else if (m.kind === "reset") ok = await deliver(m.to, `${m.code} is your password reset code for The Looney Bin`, resetHtml(m), `Someone asked to reset the password for your The Looney Bin account. If it was you, choose a new password:\n\n${m.link}\n\nOr enter this code on the reset page: ${m.code}\n\nThe link and code work once and expire in ${m.minutes || 60} minutes. Never share this code. If you didn't ask for this, ignore this email; your password stays the same.`);
+    else if (m.kind === "reset_done") ok = await deliver(m.to, "Your The Looney Bin password was changed", resetDoneHtml(m), `The password for your The Looney Bin account was just reset. Every device was signed out and connected apps were disconnected.\n\nIf this wasn't you, reset it again right away at ${SITE}/reset and tell the site admin.`);
     else if (m.kind === "review") ok = await deliver(m.to, `${m.reminder ? "Reminder: " : ""}${m.company} is waiting for Easy Apply approval`, reviewHtml(m), reviewText(m));
     else continue;
     (ok ? sent : failed).push(m.id);

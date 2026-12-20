@@ -53,3 +53,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "DM S
 .auth-tabs a { text-align: center; padding: 9px 8px; border-radius: 9px; font-size: 14px; font-weight: 600; color: #5b6a60; text-decoration: none; }
 .auth-tabs a[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
 body[data-as="recruiter"] .auth-side { background: linear-gradient(160deg, #2b3f5c 0%, #141f2f 100%); }
+.auth-forgot { display: inline-block; margin: -6px 0 14px; font-size: 13.5px; color: var(--green); font-weight: 600; text-decoration: none; }
+.auth-forgot:hover { text-decoration: underline; }
+.auth-ok { margin: 2px 0 14px; padding: 10px 12px; border-radius: 10px; background: #ecf6ef; border: 1px solid #cfe6d6; color: #1f5e33; font-size: 13.5px; }
+.auth-code { font: 700 22px/1 ui-monospace, Menlo, Consolas, monospace !important; letter-spacing: 6px; text-align: center; }

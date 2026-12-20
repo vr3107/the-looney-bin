@@ -41,6 +41,22 @@
     error.hidden = !message;
   }
   document.querySelectorAll('[data-only="signup"]').forEach((n) => !signup && n.remove());
+  if (!signup && new URLSearchParams(location.search).get("reset") === "1") {
+    let n = document.createElement("div");
+    n.className = "auth-ok";
+    n.setAttribute("role", "status");
+    n.textContent = "Your password was changed. Sign in with your new password.";
+    error.before(n);
+  }
+  // Forgot password keeps the email already typed.
+  $("forgot-link")?.addEventListener("click", (e) => {
+    let v = $("f-email").value.trim();
+    if (!v) return;
+    e.preventDefault();
+    let u = new URL(e.currentTarget.href, location.href);
+    u.searchParams.set("email", v);
+    location.href = u.pathname + u.search;
+  });
   // Job seeker or recruiter: each has its own sign-in and sign-up (…?as=recruiter, or /recruiters/signin).
   let params = new URLSearchParams(location.search),
     as = params.get("as") === "recruiter" ? "recruiter" : "seeker";
@@ -58,6 +74,8 @@
     let r = as === "recruiter";
     document.querySelectorAll('[data-for="recruiter"]').forEach((n) => (n.hidden = !r));
     $("email-label").textContent = r && signup ? "Work email" : "Email";
+    let fl = $("forgot-link");
+    if (fl) fl.href = "/reset" + (r ? "?as=recruiter" : "");
     $("auth-title").textContent = signup ? (r ? "Create a recruiter account" : "Create your account") : r ? "Recruiter sign in" : "Welcome back";
     $("auth-sub").textContent = signup ? (r ? "Connect your company’s jobs to Easy Apply in a few minutes." : "Start tracking your job search in a couple of minutes.") : r ? "Sign in to manage your companies and Easy Apply." : "Sign in to pick up where you left off.";
     document.title = (signup ? "Create your account" : "Sign in") + (r ? " · Recruiters" : "") + " · The Looney Bin";

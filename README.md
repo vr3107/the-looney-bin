@@ -12,6 +12,10 @@ python3 -m http.server 8080
 
 Then open [http://localhost:8080](http://localhost:8080).
 
+## Forgot password
+
+Job seekers and recruiters can reset a forgotten password from **Forgot password?** on the sign-in page (or `/reset`). They get an email with a link and a 6-digit code; either works once and expires in 60 minutes. A new request cancels the old one, and five wrong codes use it up. The page answers the same whether or not the email has an account, and requests are rate-limited per email and per network. The link's token travels in the `#fragment` and is removed from the address bar, so it never reaches server logs. A reset signs out every device, disconnects connected apps, and emails a "your password was changed" notice. Emails go out with the next site-email run (a minute or two when `GITHUB_DISPATCH_TOKEN` is set, otherwise up to about 10 minutes).
+
 ## Applied before
 
 Every application stays with its job in the tracker: when you applied, and the exact resume you sent. If you look at, or start applying to, a job at a company you've already applied to, The Looney Bin says so: which job, when, and with which resume. This shows on search cards ("✓ Applied" or "Applied to Acme before"), in job details, in the Easy Apply form, and in a check before a card's Apply link opens. Company names are matched loosely ("Acme, Inc." = "ACME Technologies"). Claude and Muse get the same information through the MCP tools.

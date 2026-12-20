@@ -255,12 +255,86 @@ async function remove({ request, env, data }) {
       // Job alerts and what they found.
       db.prepare("DELETE FROM alert_seen WHERE alert_id IN (SELECT id FROM job_alerts WHERE user_id = ?)").bind(user.id),
     ]
-      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
+      .concat(["docs", "files", "sessions", "usage", "events", "oauth_grants", "job_alerts", "push_subs", "alert_prefs", "alert_recap", "easy_apply_log", "email_tokens", "password_resets"].map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(user.id)))
       // Company connections this person added stop working with the account.
       .concat(db.prepare("DELETE FROM employer_links WHERE owner_id = ?").bind(user.id))
       .concat(db.prepare("DELETE FROM users WHERE id = ?").bind(user.id)),
   );
   return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+}
+
+// Forgot password, for job seekers and recruiters alike. The answer is the same whether or not the
+// email has an account, so the form can't be used to find out who has one.
+const RESET_MINUTES = 60;
+const resetCodeHash = (userId, code) => sha256Hex(`reset|${userId}|${code}`);
+async function forgot({ request, env }) {
+  const db = env.DB,
+    { body, error } = await readJson(request, 1000);
+  if (error) return error;
+  const email = normEmail(body.email);
+  if (!validEmail(email)) return fail("email_invalid");
+  if (!(await rateOk(db, "forgot-ip:" + clientIp(request), 10, 3600)) || !(await rateOk(db, "forgot:" + email.slice(0, 254), 3, 3600))) return fail("rate_limited", 429);
+  const user = await db.prepare("SELECT id, email, name, disabled, account_type FROM users WHERE email = ?").bind(email).first().catch(() => null);
+  if (user && !user.disabled) {
+    const token = randomToken(32),
+      code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0"),
+      t = now(),
+      as = user.account_type === "recruiter" ? "&as=recruiter" : "";
+    await db.batch([
+      db.prepare("DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?").bind(user.id, t),
+      db.prepare("INSERT INTO password_resets (token_hash, user_id, email, code_hash, expires_at) VALUES (?, ?, ?, ?, ?)").bind(await sha256Hex(token), user.id, user.email, await resetCodeHash(user.id, code), t + RESET_MINUTES * 60),
+    ]);
+    // The token rides in the #fragment, so it never reaches server logs or another site's Referer.
+    await queueEmail(db, env, "reset", user.email, { link: `${new URL(request.url).origin}/reset?email=${encodeURIComponent(user.email)}${as}#token=${token}`, code, name: user.name, minutes: RESET_MINUTES, recruiter: user.account_type === "recruiter" });
+    await logEvent(db, request, user.id, "password_reset_requested");
+  }
+  return json({ ok: true, minutes: RESET_MINUTES });
+}
+// Set a new password with the emailed link (token) or code (email + code). Ends every session and
+// every connected app's access, and emails a notice.
+async function reset({ request, env }) {
+  const db = env.DB,
+    { body, error } = await readJson(request, 2000);
+  if (error) return error;
+  if (!(await rateOk(db, "reset-ip:" + clientIp(request), 20, 3600))) return fail("rate_limited", 429);
+  const t = now(),
+    token = typeof body.token === "string" ? body.token : "";
+  let row = null;
+  if (token) {
+    if (!/^[A-Za-z0-9_-]{40,50}$/.test(token)) return fail("reset_expired");
+    row = await db.prepare("SELECT * FROM password_resets WHERE token_hash = ?").bind(await sha256Hex(token)).first();
+  } else {
+    const email = normEmail(body.email),
+      code = String(body.code || "").replace(/\D/g, "");
+    if (!validEmail(email) || code.length !== 6) return fail("code_wrong", 400, { left: null });
+    row = await db.prepare("SELECT * FROM password_resets WHERE email = ? AND expires_at > ?").bind(email, t).first();
+    if (row && (await resetCodeHash(row.user_id, code)) !== row.code_hash) {
+      // Five wrong codes use this reset up; ask for a new email.
+      if (row.tries + 1 >= 5) await db.prepare("DELETE FROM password_resets WHERE token_hash = ?").bind(row.token_hash).run();
+      else await db.prepare("UPDATE password_resets SET tries = tries + 1 WHERE token_hash = ?").bind(row.token_hash).run();
+      return fail(row.tries + 1 >= 5 ? "reset_expired" : "code_wrong", 400, { left: Math.max(0, 4 - row.tries) });
+    }
+  }
+  if (!row || row.expires_at < t) return fail("reset_expired");
+  const user = await db.prepare("SELECT * FROM users WHERE id = ? AND email = ? AND disabled = 0").bind(row.user_id, row.email).first();
+  if (!user) return fail("reset_expired");
+  const problem = passwordProblem(body.password, user.email);
+  if (problem) return fail("password_weak", 400, { message: problem });
+  const h = await hashPassword(body.password);
+  // Single use: the row is deleted in the same batch that sets the password.
+  const [del] = await db.batch([
+    db.prepare("DELETE FROM password_resets WHERE token_hash = ?").bind(row.token_hash),
+    db.prepare("UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?").bind(h.pw_hash, h.pw_salt, h.pw_iter, user.id),
+    db.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(user.id),
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    db.prepare("DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)").bind(user.id),
+  ]);
+  if (!del.meta.changes) return fail("reset_expired");
+  // Reaching the email inbox proves the address, for recruiters too.
+  if (user.account_type === "recruiter" && !user.email_verified) await db.prepare("UPDATE users SET email_verified = 1 WHERE id = ? AND email = ?").bind(user.id, row.email).run().catch(() => {});
+  await logEvent(db, request, user.id, "password_reset");
+  await queueEmail(db, env, "reset_done", user.email, { name: user.name, recruiter: user.account_type === "recruiter" });
+  return json({ ok: true, accountType: user.account_type || "seeker" });
 }
 
 export async function onRequestGet({ params, env, data, request }) {
@@ -293,6 +367,6 @@ export async function onRequestGet({ params, env, data, request }) {
   return fail("not_found", 404);
 }
 export async function onRequestPost(context) {
-  const handler = { signup, signin, google, signout, password, profile, delete: remove, "signout-others": signoutOthers, "verify-resend": verifyResend, "verify-code": verifyCode }[context.params.action];
+  const handler = { signup, signin, google, signout, password, profile, delete: remove, "signout-others": signoutOthers, "verify-resend": verifyResend, "verify-code": verifyCode, forgot, reset }[context.params.action];
   return handler ? handler(context) : fail("not_found", 404);
 }
