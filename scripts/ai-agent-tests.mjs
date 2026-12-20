@@ -53,6 +53,10 @@ export default async function () {
   const reasons = t.output.dropped.map((d) => d.reason).join(" | ");
   ok(t.output.edits.length === 1 && /analytics teams/.test(t.output.edits[0].text), `tailor: one safe edit kept (${t.output.edits.length})`);
   ok(/doesn't show/.test(reasons) && /number/.test(reasons) && /protected/.test(reasons), "tailor: invented tool, inflated number and date-line edit dropped: " + reasons);
+  ok(t.output.dropped.some((d) => /job skill/.test(d.reason) && d.terms.some((x) => /kafka/i.test(x))), "tailor: newly claiming a missing job skill (Kafka) is dropped");
+  const { enforceEdits } = await imp("functions/_lib/ai/validate.js");
+  const sq = enforceEdits(["SKILLS", "Languages: Python, SQL, HiveQL"], [{ line: 2, op: "replace", text: "Languages: Python, SQL, HiveQL, SQL Server" }], { job: { description: "SQL Server required" }, missingSkills: ["sql server"] });
+  ok(sq.kept.length === 0 && /job skill/.test(sq.dropped[0]?.reason), "tailor: 'SQL Server' not added when the resume only shows SQL (live regression)");
   ok(typeof t.output.before_score === "number" && typeof t.output.after_score === "number" && /analytics teams/.test(t.output.tailored_text), "tailor: before/after scores and tailored text from code");
   // Application Intelligence: sensitive questions never sent; unsupported answers dropped.
   const form = { questions: [{ name: "q1", label: "Why are you interested in this role?", type: "textarea", options: [] }, { name: "q2", label: "Are you authorized to work in the US?", type: "select", options: [{ value: "1", label: "Yes" }] }, { name: "q3", label: "Do you have a security clearance?", type: "text", options: [] }, { name: "q4", label: "Gender", type: "select", options: [] }] };

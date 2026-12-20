@@ -58,6 +58,7 @@ export function mockAI() {
         if (bullet) edits.push({ line: bullet, op: "replace", section: "experience", text: lines[bullet - 1].replace(/^L\d+: /, "") + " for analytics teams", reason: "job wording" });
         if (bullet) edits.push({ line: bullet, op: "insert_after", section: "experience", text: "- Built streaming jobs with Flink and Kubernetes", reason: "invented" });
         if (bullet) edits.push({ line: bullet, op: "insert_after", section: "experience", text: "- Cut costs by 87% across 400 pipelines", reason: "inflated" });
+        if (bullet) edits.push({ line: bullet, op: "insert_after", section: "experience", text: "- Tuned Kafka topics for the analytics teams", reason: "claims a missing job skill" });
         if (dated) edits.push({ line: dated, op: "replace", section: "experience", text: "Lead Data Engineer, 2015 - Present", reason: "protected" });
         return { response: JSON.stringify({ overview: "Positioned for the role.", edits }) };
       }

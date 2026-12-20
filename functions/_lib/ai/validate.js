@@ -61,7 +61,7 @@ export function reportClaims({ lines = [], notes = "", keywords = [], job = {}, 
 const CONTACT = /@|https?:|www\.|linkedin\.com|github\.com|\(\d{3}\)|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/i,
   DATE_LINE = /\b(19|20)\d{2}\b|\bpresent\b/i,
   BULLET = /^\s*(?:[•●▪*–-]|\d+[.)])\s+/;
-export function enforceEdits(lines, edits, { notes = "", keywords = [], job = {}, sectionOf = () => "" } = {}) {
+export function enforceEdits(lines, edits, { notes = "", keywords = [], job = {}, sectionOf = () => "", missingSkills = [] } = {}) {
   const resume = lines.join("\n"),
     allowed = `${resume} ${notes} ${keywords.join(" ")}`.toLowerCase(),
     jobLower = `${job.title || ""} ${job.description || ""}`.toLowerCase(),
@@ -93,6 +93,14 @@ export function enforceEdits(lines, edits, { notes = "", keywords = [], job = {}
     }
     if (op === "delete") {
       kept.push({ line, op, section: e.section || section, reason: String(e.reason || "").slice(0, 160) });
+      continue;
+    }
+    // Job skills the resume doesn't show ("SQL Server"): an edit may not newly claim one, even when
+    // each word alone looks supported ("SQL" in the resume, "Server" in the posting).
+    const has = (s, t) => new RegExp(`(^|[^a-z0-9+#])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9+#])`, "i").test(s);
+    const claimed = missingSkills.filter((k) => k && has(text, k) && !has(orig, k) && !has(`${resume} ${notes} ${keywords.join(" ")}`, k));
+    if (claimed.length) {
+      drop("claims a job skill the resume doesn't show", { terms: claimed });
       continue;
     }
     const terms = unsupportedTerms(text, allowed, jobLower);

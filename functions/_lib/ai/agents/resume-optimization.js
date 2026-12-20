@@ -45,7 +45,8 @@ export default {
         roleChange: false,
       });
     const { parsed, model, provider } = await complete(ctx.env, { tier: "fast", system: tailorPrompt(intensity, "docx", false, null) + "\nFor this request return at most 14 edits: the summary, the skills lines and the most relevant bullets.", user, maxTokens: 3500, usage: ctx.usage, isUsable: (p) => Array.isArray(p?.edits) });
-    const { kept, dropped } = enforceEdits(lines, parsed.edits, { job, sectionOf: sectionAt });
+    const missingSkills = [...new Set([...(ctx.tools.ats_breakdown(job, resume.text)?.parts.skills.missing || []), ...missing])];
+    const { kept, dropped } = enforceEdits(lines, parsed.edits, { job, sectionOf: sectionAt, missingSkills });
     const text = applyEdits(lines, kept).join("\n"),
       before = ctx.tools.ats_breakdown(job, resume.text)?.score ?? null,
       after = ctx.tools.ats_breakdown(job, text)?.score ?? null;
