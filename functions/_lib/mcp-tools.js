@@ -107,10 +107,10 @@ function explain(job, resume) {
     resume: resumeName(resume),
     score: b.score,
     parts: {
-      skills: { weight: Math.round(b.weights.skills), percent: pct(p.skills.pct), matched: p.skills.matched, missing: p.skills.missing },
+      skills: { weight: Math.round(b.weights.skills), percent: pct(p.skills.pct), matched: p.skills.matched, only_outside_experience: (p.skills.weak || []).map((w) => `${w.term} (${w.where})`), missing: p.skills.missing, must_haves_missing: p.skills.missingRequired, penalty_points: b.penalty || 0 },
       keywords: { weight: Math.round(b.weights.keywords), percent: pct(p.keywords.pct), matched: p.keywords.matched.map(label), missing: p.keywords.missing.slice(0, 15).map(label) },
       title: { weight: Math.round(b.weights.title), percent: pct(p.title.pct), job_title: atsCleanTitle(job.title || "") },
-      experience: { weight: Math.round(b.weights.experience), percent: pct(p.experience.pct), years_required: p.experience.need || null, years_on_resume: Math.round((p.experience.have || 0) * 10) / 10 },
+      experience: { weight: Math.round(b.weights.experience), percent: pct(p.experience.pct), years_required: p.experience.need || null, years_implied_by_title: !!p.experience.implied, years_on_resume: Math.round((p.experience.have || 0) * 10) / 10 },
       education: { weight: Math.round(b.weights.education), percent: pct(p.education.pct), degree_required: ["none", "bachelor’s", "master’s", "doctorate"][p.education.need || 0], degree_on_resume: ["none found", "bachelor’s", "master’s", "doctorate"][p.education.have || 0] },
       format: { weight: Math.round(b.weights.format), percent: pct(p.format.pct), issues: p.format.missing },
     },

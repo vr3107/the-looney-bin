@@ -142,12 +142,14 @@ Every match % in the app (search cards, tracker, job details, tailoring) is an A
 
 | Part | Weight | What it checks |
 | --- | --- | --- |
-| Required skills | 40 | Skills and tools named in the job (required ones count double, preferred ones less) found in the resume |
-| Job keywords | 20 | The job's most repeated terms (verb forms match: built/build, deployed/deploy) |
-| Job title | 15 | The job's core title (without Senior/Lead/etc.) appears in the resume |
-| Years of experience | 10 | Years from date ranges or stated years vs. the job's requirement |
-| Education | 5 | Degree level vs. the job's requirement |
-| ATS-friendly format | 10 | Email, Experience/Skills/Education sections, bullets, length |
+| Required skills | 45 | Skills and tools named in the job (must-haves count double, nice-to-haves less). Full credit when shown in Experience or Projects; 80% if only in the summary, 60% if only in the skills list, 50% elsewhere |
+| Job keywords | 15 | The job's most repeated terms (verb forms match: built/build); needs at least 3 to be scored |
+| Job title | 15 | Full credit when the core title is a title you've held or your headline; less when it's only mentioned in passing |
+| Years of experience | 15 | Years from the dates in your Experience section (school dates excluded) or a stated "N+ years of experience". If the posting gives no number, a Senior/Lead/Staff title implies one. Below an explicit requirement, credit falls faster than the gap; unrelated years count less |
+| Education | 5 | Degree level vs. the job's requirement ("or equivalent experience" honored) |
+| ATS-friendly format | 5 | Email, Experience/Skills/Education sections, bullets, length |
+
+Strict rules on top: each must-have skill with no evidence anywhere costs 4 more points (up to 16). Parts the posting doesn't ask about (no years, no degree) give their points to skills rather than counting as 100%. Synonyms count (Postgres = PostgreSQL, k8s = Kubernetes, GenAI = generative AI, sklearn = scikit-learn), and words that are also plain English (Go, R, Excel, React, Swift) only count when written as the skill. The job details window shows each part's points, which skills earned full or partial credit, and the must-have penalty.
 
 ## Tailoring a resume
 

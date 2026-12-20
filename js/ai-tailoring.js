@@ -106,7 +106,7 @@ function atsBoostSuggestions(job, lines, suggestions, confirmed, format) {
   };
   // 1. Job title: ATS systems weight an exact title match heavily.
   let title = coreJobTitle(job.title);
-  if (title && b.parts.title.pct < 1) {
+  if (title && b.parts.title.pct !== null && b.parts.title.pct < 1) {
     let idx = firstContentLine(lines, "summary");
     // If the AI's summary rewrite needs review, add the headline under the contact line instead,
     // so the title match doesn't depend on that flagged change.
@@ -383,7 +383,7 @@ function atsGapDirection(job, draft, confirmed) {
   let p = b.parts,
     out = [`The ATS score is ${b.score}%; raise it.`],
     title = coreJobTitle(job.title);
-  if (p.title.pct < 1 && title) out.push(`Use the exact title "${title}" in the first summary sentence.`);
+  if (p.title.pct !== null && p.title.pct < 1 && title) out.push(`Use the exact title "${title}" in the first summary sentence.`);
   if (p.keywords.missing.length) out.push(`Work in these job keywords wherever the existing experience genuinely matches: ${p.keywords.missing.slice(0, 12).map((w) => p.keywords.labels?.[w] || w).join(", ")}.`);
   let conf = p.skills.missing.filter((t) => confirmed.includes(t));
   if (conf.length) out.push(`Make sure these confirmed skills appear in the summary or bullets: ${conf.join(", ")}.`);

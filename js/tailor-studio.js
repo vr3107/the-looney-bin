@@ -42,10 +42,11 @@ function tsTips(b) {
     confirmed = new Set(window.aiConfirmedKeywords || []);
   let unconfirmed = p.skills.missing.filter((t) => !confirmed.has(t));
   if (unconfirmed.length) tips.push(`Required skills not in your resume: <b>${unconfirmed.slice(0, 6).map((t) => esc(skillLabel(t))).join(", ")}</b>. Select the ones you have under “Skills this job wants” (or <b>Add all</b>), then press <b>Update resume with selected skills</b>.`);
-  if (p.title.pct < 1) tips.push(`Use the job title <b>${esc(coreJobTitle(p.title.title) || p.title.title)}</b> in your headline or summary.`);
+  if (p.title.pct !== null && p.title.pct < 1) tips.push(`Use the job title <b>${esc(coreJobTitle(p.title.title) || p.title.title)}</b> in your headline or summary.`);
   if (p.keywords.pct !== null && p.keywords.pct < 0.8 && p.keywords.missing.length) tips.push(`Job keywords to work in where they’re true for you: ${p.keywords.missing.slice(0, 6).map((w) => `<b>${esc(p.keywords.labels?.[w] || w)}</b>`).join(", ")}.`);
   if (p.experience.need && p.experience.pct < 1) tips.push(`The job asks for ${p.experience.need}+ years; your resume shows about ${p.experience.have}. Make sure every role has its date range.`);
-  if (p.education.pct < 1) tips.push("The job lists a degree requirement your resume doesn’t clearly show — check your Education section.");
+  if (p.skills.weak?.length) tips.push(`Shown only in your ${p.skills.weak[0].where}, not in a job bullet: ${p.skills.weak.slice(0, 6).map((w) => `<b>${esc(w.term)}</b>`).join(", ")}. If you used them at work, say where in an Experience bullet; they count for more there.`);
+  if (p.education.pct !== null && p.education.pct < 1) tips.push("The job lists a degree requirement your resume doesn’t clearly show — check your Education section.");
   if (p.format.missing.length) tips.push(`ATS format: needs ${p.format.missing.map(esc).join(", ")}.`);
   return tips;
 }

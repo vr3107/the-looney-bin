@@ -3365,3 +3365,14 @@ b.bad { color: #9b2c1d; }
 .applied-note ul { margin: 4px 0; padding-left: 18px; }
 .jc-badge.jc-badge-applied { background: #dff3e6; color: #1d6b3a; font-weight: 700; }
 .jc-badge.jc-badge-applied-co { background: #fff1d6; color: #7a5200; font-weight: 700; }
+/* Match breakdown chips */
+.fit-wide { grid-column: 1 / -1; }
+.fit-pts { float: right; font: 600 11px/1.6 var(--sans, system-ui); color: var(--muted, #6b6b6b); }
+.fit-sub { margin: 8px 0 4px; font-size: 12px; color: var(--muted, #6b6b6b); }
+.m-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.m-chip { padding: 2px 9px; border-radius: 999px; font-size: 12.5px; border: 1px solid transparent; }
+.m-chip i { font-style: normal; opacity: .7; font-size: 11px; }
+.m-chip b { color: #b07a00; }
+.m-good { background: #e7f3ea; color: #1f5e33; border-color: #cfe6d6; }
+.m-weak { background: #fff5dc; color: #7a5600; border-color: #f0dfaa; }
+.m-miss { background: #fbeaea; color: #8a2c2c; border-color: #f1cfcf; }

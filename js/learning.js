@@ -54,9 +54,10 @@
     if (b) {
       set("skills", b.parts.skills.pct ?? b.parts.keywords.pct ?? 0.5);
       set("keywords", b.parts.keywords.pct ?? b.parts.skills.pct ?? 0.5);
-      set("title", b.parts.title.pct);
-      set("experience", b.parts.experience.pct);
-      set("education", b.parts.education.pct);
+      // A part the job doesn't ask about is no gap (1), as before.
+      set("title", b.parts.title.pct ?? 1);
+      set("experience", b.parts.experience.pct ?? 1);
+      set("education", b.parts.education.pct ?? 1);
     }
     set("role", job.roleScore != null ? job.roleScore / 100 : 0.5);
     let wp = typeof jobWorkplace === "function" ? jobWorkplace(job) : "";
