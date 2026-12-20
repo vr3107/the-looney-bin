@@ -12,6 +12,10 @@ python3 -m http.server 8080
 
 Then open [http://localhost:8080](http://localhost:8080).
 
+## Applied before
+
+Every application stays with its job in the tracker: when you applied, and the exact resume you sent. If you look at, or start applying to, a job at a company you've already applied to, The Looney Bin says so: which job, when, and with which resume. This shows on search cards ("✓ Applied" or "Applied to Acme before"), in job details, in the Easy Apply form, and in a check before a card's Apply link opens. Company names are matched loosely ("Acme, Inc." = "ACME Technologies"). Claude and Muse get the same information through the MCP tools.
+
 ## Learning from you
 
 The Looney Bin learns what each person wants from what they already do: saving, applying, interviews and offers mean "more like this", and hiding a job means "not for me". After 5 of each, a small model (logistic regression) trains in the browser on that person's own activity. **Sort › Picked for you** ranks jobs by it, a ★ badge says why, and **My profile › How your search is learning** shows what it learned and how well it predicts jobs it didn't train on. [docs/LEARNING.md](docs/LEARNING.md) explains each step as a lesson in ML and Gen AI.

@@ -75,6 +75,24 @@ async function pickResume(db, userId, id) {
   return r;
 }
 
+// Earlier applications to the same company (same loose name match as js/applied-before.js).
+const SUFFIX = /\b(the|inc|incorporated|llc|l\.l\.c|ltd|limited|corp|corporation|co|company|technologies|technology|tech|group|holdings|plc|gmbh|ag|sa|pvt|private|usa|us)\b/g;
+function companyKey(name) {
+  const raw = String(name || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " "),
+    key = raw.replace(SUFFIX, " ").replace(/\s+/g, " ").trim();
+  return key || raw.replace(/\s+/g, " ").trim();
+}
+const APPLIED = new Set(["Applied", "Interview", "Offer", "Rejected"]);
+function priorApplications(jobs, company, except = {}) {
+  const key = companyKey(company),
+    clean = (u) => String(u || "").replace(/[?#].*$/, "");
+  if (!key || key === "company not listed") return [];
+  return jobs
+    .filter((j) => (j.appliedAt || APPLIED.has(j.status)) && companyKey(j.company) === key && j.id !== except.id && !(except.url && clean(j.url) === clean(except.url)))
+    .sort((a, b) => (b.appliedAt || 0) - (a.appliedAt || 0))
+    .map((j) => ({ job_id: j.id, title: j.title, applied_on: j.appliedAt ? new Date(j.appliedAt).toISOString().slice(0, 10) : undefined, resume: j.appliedResumeName || undefined, status: j.status }));
+}
+
 // ---------------------------------------------------------------------------
 // Match explanations (same scoring as the app's ATS match score)
 // ---------------------------------------------------------------------------
@@ -186,7 +204,7 @@ function relation(j, roles) {
 }
 const RELATION = ["direct match", "same role, different wording", "related role", "broader role (mentioned in description)"];
 
-async function searchJobs(env, a, resume) {
+async function searchJobs(env, a, resume, tracked = []) {
   const roles = String(a.roles || "").split(",").map((r) => r.trim()).filter(Boolean).slice(0, 5);
   if (!roles.length) throw new ToolError("Give at least one role, e.g. roles: \"Data Engineer, Analytics Engineer\".");
   const hours = Math.min(720, Math.max(10, Number(a.posted_within_hours) || 168)),
@@ -238,6 +256,10 @@ async function searchJobs(env, a, resume) {
       match_percent: j.match,
       why: e ? { has: e.parts.skills.matched.slice(0, 8), missing: e.parts.skills.missing.slice(0, 6), years_required: e.parts.experience.years_required } : undefined,
       salary: j.salary || undefined,
+      applied_to_company_before: (() => {
+        const p = priorApplications(tracked, j.company, { url: j.url });
+        return p.length ? p.slice(0, 3) : undefined;
+      })(),
       summary: j.description.replace(/\s+/g, " ").slice(0, 320),
     };
   });
@@ -326,7 +348,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     async run({ db, user, env }, a) {
-      return searchJobs(env, a, await pickResume(db, user.id, a.resume_id));
+      return searchJobs(env, a, await pickResume(db, user.id, a.resume_id), await docs(db, user.id, "job"));
     },
   },
   {
@@ -401,6 +423,7 @@ export const TOOLS = [
         follow_up: j.follow || undefined,
         applied: j.appliedAt ? { on: new Date(j.appliedAt).toISOString(), resume_id: j.appliedResumeId, resume: j.appliedResumeName } : null,
         tailored_resume_id: j.tailoredResumeId || null,
+        other_applications_to_this_company: priorApplications(await docs(db, user.id, "job"), j.company, j),
         tailored_versions: (j.resumeHistory || []).map((h) => ({ saved: new Date(h.savedAt).toISOString().slice(0, 10), resume_id: h.updatedResumeId, name: h.updatedResumeName, changes: h.changes ? { added_lines: h.changes.added, removed_lines: h.changes.removed } : undefined })),
         description: String(j.description || "").slice(0, 15_000),
       };
@@ -441,7 +464,7 @@ export const TOOLS = [
       const all = await docs(db, user.id, "job"),
         key = (u) => String(u || "").replace(/[?#].*$/, "").replace(/\/$/, "").toLowerCase(),
         existing = all.find((j) => key(j.url) === key(url));
-      if (existing) return { saved: false, already_tracked: true, job_id: existing.id, title: existing.title, status: existing.status };
+      if (existing) return { saved: false, already_tracked: true, job_id: existing.id, title: existing.title, status: existing.status, applied: existing.appliedAt ? { on: new Date(existing.appliedAt).toISOString().slice(0, 10), resume: existing.appliedResumeName } : undefined };
       let found = {};
       if (!a.description || words(a.description) < 80) found = await jobFromUrl(url).catch(() => ({}));
       const resume = a.resume_id ? await pickResume(db, user.id, a.resume_id) : await defaultResume(db, user.id),
@@ -462,7 +485,8 @@ export const TOOLS = [
           addedBy: app,
         };
       await save(db, user.id, [{ kind: "job", v: j }]);
-      return { saved: true, job_id: j.id, title: j.title, company: j.company, status: j.status, match_percent: resume && j.description ? atsBreakdown(j, resumeText(resume))?.score ?? null : null, note: "It appears in the app's tracker after the page is reloaded (or Load latest)." };
+      const before = priorApplications(all, j.company, j);
+      return { saved: true, job_id: j.id, title: j.title, company: j.company, status: j.status, ...(before.length ? { applied_to_company_before: before, warning: `The person already applied to ${j.company}: tell them before they apply again.` } : {}), match_percent: resume && j.description ? atsBreakdown(j, resumeText(resume))?.score ?? null : null, note: "It appears in the app's tracker after the page is reloaded (or Load latest)." };
     },
   },
   {
@@ -602,6 +626,7 @@ export const INSTRUCTIONS = `The Looney Bin is the person's job-search tracker. 
 - Match % uses the same scoring as the app: skills, keywords, job title, years of experience, education and resume format. Explain matches with match_job.
 - To tailor: get_resume and get_job (or match_job), rewrite using only what the resume already says, then save_tailored_resume. Never invent experience, skills, numbers or qualifications. The person reviews and downloads it in the app.
 - Never submit applications. Call mark_applied only after the person says they applied, with the resume they actually sent.
+- Before suggesting a job, check applied_to_company_before / other_applications_to_this_company and tell the person when they already applied to that company: which job, when, and with which resume.
 - Resumes contain personal details: don't share them outside this conversation unless the person asks.`;
 
 export { ToolError };

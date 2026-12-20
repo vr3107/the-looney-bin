@@ -101,7 +101,7 @@
       name = splitName(p.name || window.LB_USER?.name),
       resumes = resumesFor(job),
       blockers = form.questions.some((q) => q.type === "file" && q.required);
-    $("ea-body").innerHTML = `<form id="ea-form" novalidate>
+    $("ea-body").innerHTML = `${typeof window.appliedBeforeHtml === "function" ? window.appliedBeforeHtml(job) : ""}<form id="ea-form" novalidate>
 <div class="ea-grid"><div class="field"><label for="ea-first">First name *</label><input id="ea-first" required maxlength="100" autocomplete="given-name" value="${esc(name.first)}"></div>
 <div class="field"><label for="ea-last">Last name${form.provider === "greenhouse" ? " *" : ""}</label><input id="ea-last" maxlength="100" autocomplete="family-name" value="${esc(name.last)}"></div>
 <div class="field"><label for="ea-email">Email *</label><input id="ea-email" type="email" required maxlength="254" autocomplete="email" value="${esc(p.email || window.LB_USER?.email || "")}"></div>
