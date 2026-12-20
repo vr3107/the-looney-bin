@@ -17,7 +17,17 @@ Then open [http://localhost:8080](http://localhost:8080).
 A round **?** button (bottom right, for job seekers and recruiters) opens **Help**:
 
 - **Ask**: questions about using The Looney Bin, answered by Workers AI from the help guide in `functions/_lib/help-guide.js` (retrieval-augmented: only the guide sections that match the question go to the model, and only the ones for the person's account type). It can't see resumes, jobs or account data, never asks for secrets, and conversations aren't stored. Limits: 40 questions an hour, 200 a day. Without AI it answers with the closest guide section. When a message is a bug report, idea or praise, it offers **Send as feedback**.
-- **Feedback**: bug, idea, question or praise, an optional 1–5 rating, and a message. People see their own feedback, its status and any reply. The site owner gets an email for each one and manages them in **Admin › People and invites › Feedback from users** (status new / seen / planned / done, plus a reply). Deleting an account deletes its feedback.
+- **Feedback**: bug, idea, question or praise, an optional 1–5 rating, and a message. People see their own feedback, its status and any reply. The admin team (owners and admins) gets an email for each one (not for their own) and manages them in **Admin › People and invites › Feedback from users** (status new / seen / planned / done, plus a reply). Deleting an account deletes its feedback.
+
+## Crash reports and outage alerts
+
+The admin team (every owner and admin) is told when something breaks:
+
+- **Server crashes**: any API error is recorded and emailed (`functions/_lib/errors.js`).
+- **Browser crashes**: uncaught errors in the site's own code are sent from `js/crash-report.js` to `/api/crash`. Browser-extension errors, other sites' scripts and being offline are ignored.
+- **Site down**: every scheduled job-alerts run (about every 15 minutes) first checks `/signin` and `/api/health` (API plus database). If both tries 30 seconds apart fail, it emails the admin team straight from GitHub Actions, reminds every 3 hours, and emails again when the site is back. Addresses come from the last run that reached the site, plus the optional `ALERT_EMAILS` repository secret.
+
+Errors are grouped, so one bug is one row with a count. Each error emails when first seen, then at most every 6 hours while it continues, with at most 12 crash emails a day in all. Emails, tokens, long numbers and query strings are removed before anything is stored. Everything is listed in **Admin › People and invites › Site health**, where each can be marked resolved.
 
 Keep `help-guide.js` up to date when features change; it is everything the assistant knows.
 

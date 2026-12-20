@@ -3,8 +3,9 @@
 // sign-in endpoints for visitors who aren't signed in.
 import { ensureSchema, fail, getSessionUser, sameOrigin, now } from "../_lib/core.js";
 import { verifyRunner } from "../_lib/alerts.js";
+import { recordError } from "../_lib/errors.js";
 
-const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/google", "/api/auth/config", "/api/auth/me", "/api/auth/signout", "/api/auth/verify", "/api/auth/forgot", "/api/auth/reset"]);
+const PUBLIC = new Set(["/api/auth/signin", "/api/auth/signup", "/api/auth/google", "/api/auth/config", "/api/auth/me", "/api/auth/signout", "/api/auth/verify", "/api/auth/forgot", "/api/auth/reset", "/api/health", "/api/crash"]);
 const AI_DAILY_LIMIT = 60;
 // Job-seeker features: recruiter accounts get no access to resumes, saved jobs, tailoring, alerts,
 // connected apps or applying.
@@ -58,6 +59,10 @@ export async function onRequest(context) {
     return secure(await next());
   } catch (e) {
     console.error("api error", path, e?.message);
+    // Crash report to the admin team (if the database itself is down, the outage check catches it).
+    const report = recordError(env.DB, env, { source: "server", message: `${request.method} ${path}: ${e?.message || e}`, stack: e?.stack || "", path, ua: request.headers.get("User-Agent") || "", site: new URL(request.url).origin }).catch(() => {});
+    if (context.waitUntil) context.waitUntil(report);
+    else await report;
     // The site owner sees why, so a live failure can be diagnosed without server logs.
     const owner = data.user && (data.user.role === "owner" || data.user.role === "admin");
     return secure(fail("server_error", 500, owner ? { detail: String(e?.message || e).slice(0, 300) } : undefined));

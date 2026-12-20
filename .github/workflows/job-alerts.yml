@@ -1,3 +1,5 @@
+# Also checks every run that the site and its API/database answer, and emails the admin team when
+# it's down and when it's back (see "outage check" in scripts/job-alerts.mjs).
 # Job alerts: checks new postings for everyone's active alerts about every 15 minutes and sends
 # matches by notification and email; also sends invite emails from the admin page.
 # See scripts/job-alerts.mjs.
@@ -50,6 +52,9 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
+          # Optional: extra addresses for site-down emails (comma-separated). The admin team's
+          # addresses are always used too, from the last run that reached the site.
+          ALERT_EMAILS: ${{ secrets.ALERT_EMAILS }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
       - name: Save checked-jobs list
         if: always()

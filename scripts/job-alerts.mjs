@@ -316,6 +316,19 @@ function resetDoneHtml(m) {
     </div>
   </div></body></html>`;
 }
+// To the admin team: a crash (server or browser error).
+function crashHtml(m) {
+  const where = m.source === "browser" ? "In someone's browser" : "On the server (API)";
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720"><div style="max-width:600px;margin:0 auto;padding:24px">
+  <div style="font-size:13px;color:#9a2f27;font-weight:700;letter-spacing:.04em">THE LOONEY BIN · CRASH REPORT</div>
+  <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7">
+    <h1 style="font-size:19px;margin:0 0 8px">${esc(m.message)}</h1>
+    <div style="font-size:13px;color:#80877f;margin-bottom:12px">${esc(where)}${m.path ? ` · ${esc(m.path)}` : ""} · seen ${esc(String(m.count))} time${m.count === 1 ? "" : "s"}${m.repeat ? " (still happening)" : " (new)"}</div>
+    ${m.detail ? `<pre style="font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:#f6f7f4;border-radius:8px;padding:10px;white-space:pre-wrap;overflow:auto;max-height:260px">${esc(m.detail)}</pre>` : ""}
+    <a href="${esc(m.site || SITE)}" style="display:inline-block;background:#315e48;color:#fff;text-decoration:none;border-radius:10px;padding:11px 18px;font-weight:700;margin-top:10px">Open Admin › Site health</a>
+    <p style="font-size:12px;color:#80877f;margin-top:12px">You'll hear about this error again at most every 6 hours while it continues.</p>
+  </div></div></body></html>`;
+}
 // To the site owner: new feedback from a user.
 function feedbackHtml(m) {
   const kind = { bug: "🐞 Bug", idea: "💡 Idea", question: "❓ Question", praise: "🎉 Praise", other: "💬 Feedback" }[m.feedbackKind] || "💬 Feedback";
@@ -368,6 +381,7 @@ async function sendOutbox(items) {
     } else if (m.kind === "verify") ok = await deliver(m.to, `${m.code ? m.code + " is your" : "Confirm your"} work email code for The Looney Bin`, verifyHtml(m), `Confirm your work email${m.company ? " at " + m.company : ""} for your recruiter account on The Looney Bin:\n\n${m.link}\n\n${m.code ? "Or enter this code in your recruiter workspace: " + m.code + "\n\n" : ""}The link and code work once and expire in ${m.hours || 48} hours. If you didn't sign up, ignore this email.`);
     else if (m.kind === "reset") ok = await deliver(m.to, `${m.code} is your password reset code for The Looney Bin`, resetHtml(m), `Someone asked to reset the password for your The Looney Bin account. If it was you, choose a new password:\n\n${m.link}\n\nOr enter this code on the reset page: ${m.code}\n\nThe link and code work once and expire in ${m.minutes || 60} minutes. Never share this code. If you didn't ask for this, ignore this email; your password stays the same.`);
     else if (m.kind === "reset_done") ok = await deliver(m.to, "Your The Looney Bin password was changed", resetDoneHtml(m), `The password for your The Looney Bin account was just reset. Every device was signed out and connected apps were disconnected.\n\nIf this wasn't you, reset it again right away at ${SITE}/reset and tell the site admin.`);
+    else if (m.kind === "crash") ok = await deliver(m.to, `⚠ ${m.repeat ? "Still crashing" : "Crash"}: ${String(m.message).slice(0, 80)}`, crashHtml(m), `${m.source === "browser" ? "Browser" : "Server"} error${m.path ? " · " + m.path : ""} · seen ${m.count} time(s):\n\n${m.message}\n\n${m.detail || ""}\n\nAdmin › Site health: ${m.site || SITE}`);
     else if (m.kind === "feedback") ok = await deliver(m.to, `New feedback (${m.feedbackKind || "other"}): ${String(m.message).replace(/\s+/g, " ").slice(0, 60)}`, feedbackHtml(m), `${m.from} (${m.accountType === "recruiter" ? "recruiter" : "job seeker"}) sent feedback (${m.feedbackKind || "other"})${m.rating ? ` · ${m.rating}/5` : ""}${m.page ? ` · on ${m.page}` : ""}:\n\n${m.message}\n\nSee all feedback in Admin › Feedback: ${m.site || SITE}`);
     else if (m.kind === "review") ok = await deliver(m.to, `${m.reminder ? "Reminder: " : ""}${m.company} is waiting for Easy Apply approval`, reviewHtml(m), reviewText(m));
     else continue;
@@ -459,10 +473,96 @@ async function sendPush(subs, message, gone) {
   return sent > 0;
 }
 
+// ---------- outage check ----------
+// Every run first checks that the site's pages and API (with its database) answer. When they don't
+// (twice, 30 seconds apart), the admin team is emailed straight from here, using the list saved from
+// the last good run plus the ALERT_EMAILS secret, then reminded every 3 hours, and told when it's back.
+const UPTIME_FILE = path.join(ROOT, ".alerts-state", "uptime.json");
+function loadUptime() {
+  try {
+    return JSON.parse(fs.readFileSync(UPTIME_FILE, "utf8"));
+  } catch {
+    return { down: false, admins: [] };
+  }
+}
+function saveUptime(u) {
+  if (DRY) return;
+  fs.mkdirSync(path.dirname(UPTIME_FILE), { recursive: true });
+  fs.writeFileSync(UPTIME_FILE, JSON.stringify(u));
+}
+async function probe() {
+  try {
+    const opt = { signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "the-looney-bin-uptime" } },
+      [home, api] = await Promise.all([fetch(SITE + "/signin", opt), fetch(SITE + "/api/health", opt)]),
+      page = await home.text(),
+      health = await api.json().catch(() => ({}));
+    const problems = [];
+    if (!home.ok || !/Looney Bin/.test(page)) problems.push(`pages returned ${home.status}${home.ok ? " with an unexpected page" : ""}`);
+    if (!api.ok || health.ok !== true) problems.push(`API/database returned ${api.status}`);
+    return problems.join("; ");
+  } catch (e) {
+    return `not reachable (${String(e?.message || e).slice(0, 120)})`;
+  }
+}
+const alertList = (u) => [...new Set([...(u.admins || []), ...String(process.env.ALERT_EMAILS || "").split(/[,\s]+/).filter((x) => /@/.test(x)), ...(u.admins?.length || process.env.ALERT_EMAILS ? [] : [process.env.GMAIL_USER || ""].filter(Boolean))])];
+const mins = (a, b) => Math.max(1, Math.round((b - a) / 60));
+function outageHtml(title, lines, color) {
+  return `<!doctype html><html><body style="margin:0;background:#f6f7f4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#202720"><div style="max-width:560px;margin:0 auto;padding:24px">
+  <div style="font-size:13px;color:${color};font-weight:700;letter-spacing:.04em">THE LOONEY BIN · SITE HEALTH</div>
+  <div style="background:#fff;border-radius:14px;padding:24px;margin-top:10px;border:1px solid #e9ece7"><h1 style="font-size:21px;margin:0 0 10px;color:${color}">${esc(title)}</h1>
+  ${lines.map((l) => `<p style="font-size:15px;line-height:1.5;color:#4a524a;margin:6px 0">${esc(l)}</p>`).join("")}
+  <p style="margin-top:14px"><a href="${esc(SITE)}" style="color:#315e48;font-weight:700">${esc(SITE)}</a> · <a href="https://www.cloudflarestatus.com" style="color:#315e48">Cloudflare status</a></p></div></div></body></html>`;
+}
+// Returns false when the site is down (the rest of the run is skipped).
+async function checkUptime() {
+  const u = loadUptime(),
+    t = Math.floor(Date.now() / 1000);
+  let problem = await probe();
+  if (problem) {
+    await new Promise((r) => setTimeout(r, 30_000));
+    problem = await probe();
+  }
+  if (problem) {
+    const first = !u.down,
+      remind = !first && t - (u.notifiedAt || 0) >= 3 * 3600;
+    log(`SITE DOWN: ${problem}`);
+    if ((first || remind) && !DRY) {
+      const since = first ? t : u.since,
+        title = first ? "The Looney Bin is down" : `Still down after ${mins(since, t)} minutes`,
+        lines = [`What failed: ${problem}.`, `Down since ${new Date(since * 1000).toUTCString()}. Checked from GitHub Actions.`, "You'll get another email when it's back (and a reminder every 3 hours until then)."];
+      for (const to of alertList(u)) await deliver(to, `🔴 ${title}`, outageHtml(title, lines, "#9a2f27"), lines.join("\n"));
+      u.notifiedAt = t;
+    }
+    if (first) u.since = t;
+    u.down = true;
+    u.problem = problem;
+    saveUptime(u);
+    return false;
+  }
+  if (u.down) {
+    const lines = [`The site and its API answer again, after about ${mins(u.since, t)} minutes.`, `What had failed: ${u.problem}.`, "The outage is listed in Admin › Site health."];
+    if (!DRY) for (const to of alertList(u)) await deliver(to, "🟢 The Looney Bin is back up", outageHtml("The Looney Bin is back up", lines, "#1f5e33"), lines.join("\n"));
+    u.recovered = { from: u.since, to: t, problem: u.problem };
+    u.down = false;
+  }
+  saveUptime(u);
+  return true;
+}
+
 // ---------- main ----------
 async function main() {
+  if (!(await checkUptime())) return log("skipping this run: the site is down");
   TOKEN = await oidcToken();
   const work = await siteApi("GET", "/api/runner/worklist");
+  // Keep the admin team's addresses for outage emails, and report an outage that just ended.
+  const up = loadUptime();
+  if (Array.isArray(work.admins) && work.admins.length) up.admins = work.admins;
+  const uptimeReport = up.recovered ? { uptime: up.recovered } : {};
+  if (up.recovered && !DRY) {
+    await siteApi("POST", "/api/runner/report", { alerts: [], ...uptimeReport }).catch((e) => log("uptime report failed", e.message));
+    delete up.recovered;
+  }
+  saveUptime(up);
   const mail = DRY ? {} : await sendOutbox(work.outbox);
   if (!work.alerts.length) {
     if (!DRY) {

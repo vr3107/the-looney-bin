@@ -58,6 +58,8 @@ const SCHEMA = [
   // Feedback from users (help button › Feedback). Status is set by the site owner.
   `CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'seeker', kind TEXT NOT NULL, rating INTEGER, message TEXT NOT NULL, page TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', reply TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS feedback_user ON feedback(user_id)`,
+  // Crashes and outages, grouped by signature (functions/_lib/errors.js). Shown in Admin › Site health.
+  `CREATE TABLE IF NOT EXISTS site_errors (sig TEXT PRIMARY KEY, source TEXT NOT NULL, message TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', ua TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 1, first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, notified_at INTEGER, status TEXT NOT NULL DEFAULT 'open')`,
 ];
 let schemaReady;
 // Creates the tables on first use, so no manual database setup is needed.
@@ -237,4 +239,10 @@ export function sameOrigin(request) {
   } catch {
     return false;
   }
+}
+
+// The admin team: owners and admins who can sign in. They get feedback, crash and outage emails.
+export async function adminEmails(db, exceptId = "") {
+  const { results } = await db.prepare("SELECT email FROM users WHERE role IN ('owner', 'admin') AND disabled = 0 AND id != ?").bind(exceptId).all();
+  return [...new Set(results.map((r) => r.email))];
 }

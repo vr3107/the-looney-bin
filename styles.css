@@ -3429,3 +3429,10 @@ b.bad { color: #9b2c1d; }
 .fb-reply { background: #f6f8f5; border-radius: 8px; padding: 6px 8px; }
 .fb-stars { color: #e0a800; }
 @media print { #help-fab, #help-panel { display: none !important; } }
+/* Admin › Site health */
+.sh-good { color: #1f5e33; } .sh-bad { color: #9a2f27; }
+.sh-item { border: 1px solid #eef1ec; border-radius: 12px; padding: 8px 11px; margin-top: 8px; font-size: 13.5px; }
+.sh-item.open-err { border-color: #f1cfcf; background: #fffafa; }
+.sh-item summary { cursor: pointer; }
+.sh-item summary small { color: #80877f; }
+.sh-item pre { font: 11.5px/1.45 ui-monospace, Menlo, Consolas, monospace; background: #f6f7f4; border-radius: 8px; padding: 8px; white-space: pre-wrap; max-height: 220px; overflow: auto; }

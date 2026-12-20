@@ -2,7 +2,7 @@
 // _middleware.js has verified with GitHub's signed token before this runs.
 // GET  /api/runner/worklist → active alerts with their resume text, devices and jobs already sent; emails to send (invites)
 // POST /api/runner/report   → jobs sent per alert, emails sent, devices that no longer exist
-import { json, fail, readJson, now } from "../../_lib/core.js";
+import { json, fail, readJson, now, adminEmails, sha256Hex } from "../../_lib/core.js";
 import { vapidKeys } from "../../_lib/alerts.js";
 
 // Jobs already sent are remembered this long, so they're never announced twice. (Jobs that were
@@ -35,7 +35,9 @@ export async function onRequestGet({ request, env, data, params }) {
   }
   const { results: outbox } = await db.prepare("SELECT id, kind, to_email, payload FROM outbox WHERE tries < 5 ORDER BY created_at LIMIT 50").all();
   const mail = outbox.map((o) => ({ id: o.id, kind: o.kind, to: o.to_email, ...JSON.parse(o.payload) }));
-  if (!alerts.length) return json({ alerts: [], subs: {}, vapid: null, outbox: mail });
+  // Who to tell if the site goes down: the runner keeps this list for when it can't reach the site.
+  const admins = await adminEmails(db);
+  if (!alerts.length) return json({ alerts: [], subs: {}, vapid: null, outbox: mail, admins });
   const users = [...new Set(alerts.map((a) => a.user_id))],
     marks = users.map(() => "?").join(",");
   const { results: subs } = await db.prepare(`SELECT user_id, endpoint, p256dh, auth FROM push_subs WHERE user_id IN (${marks})`).bind(...users).all();
@@ -62,6 +64,7 @@ export async function onRequestGet({ request, env, data, params }) {
   for (const r of sentDay) recaps[r.user_id].jobs.push({ title: r.title, company: r.company, url: r.url, location: r.location, score: r.score, at: r.at, roles: r.roles });
   return json({
     outbox: mail,
+    admins,
     recaps,
     vapid: await vapidKeys(db),
     subs: subsBy,
@@ -97,6 +100,18 @@ export async function onRequestPost({ request, env, data, params }) {
   if (error) return error;
   const t = now(),
     stmts = [];
+  // An outage the check saw (the site was unreachable, so it reports once it's back).
+  const up = body.uptime;
+  if (up && Number(up.from) > 0) {
+    const from = Math.floor(Number(up.from)),
+      to = Math.floor(Number(up.to)) || t,
+      mins = Math.max(1, Math.round((to - from) / 60));
+    stmts.push(
+      db
+        .prepare("INSERT OR IGNORE INTO site_errors (sig, source, message, detail, path, count, first_at, last_at, status) VALUES (?, 'uptime', ?, ?, '/', 1, ?, ?, 'open')")
+        .bind((await sha256Hex("uptime|" + from)).slice(0, 32), `Site was down for about ${mins} minute${mins === 1 ? "" : "s"}`, String(up.problem || "").slice(0, 300), from, to),
+    );
+  }
   for (const r of Array.isArray(body.alerts) ? body.alerts.slice(0, 200) : []) {
     const id = String(r.id || "");
     if (!id) continue;

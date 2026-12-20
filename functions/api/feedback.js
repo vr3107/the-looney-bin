@@ -2,7 +2,7 @@
 // POST /api/feedback { kind, rating?, message, page? } – send feedback
 // GET  /api/feedback            – your own feedback; site owner/admin: ?all=1 for everyone's
 // POST /api/feedback { action: "status", id, status, note? } – owner/admin: mark new | seen | planned | done
-import { json, fail, readJson, rateOk, now, uid } from "../_lib/core.js";
+import { json, fail, readJson, rateOk, now, uid, adminEmails } from "../_lib/core.js";
 import { queueEmail } from "../_lib/mail.js";
 
 const KINDS = new Set(["bug", "idea", "question", "praise", "other"]),
@@ -30,9 +30,8 @@ export async function onRequestPost({ request, env, data }) {
     t = now(),
     type = u.account_type === "recruiter" ? "recruiter" : "seeker";
   await db.prepare("INSERT INTO feedback (id, user_id, account_type, kind, rating, message, page, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?)").bind(id, u.id, type, kind, rating, message, page, t).run();
-  // Tell the site owner(s). Their own feedback doesn't email themselves.
-  const { results: owners } = await db.prepare("SELECT email FROM users WHERE role = 'owner' AND disabled = 0 AND id != ?").bind(u.id).all();
-  for (const o of owners) await queueEmail(db, env, "feedback", o.email, { feedbackKind: kind, rating, message: message.slice(0, 1500), page, from: u.name || "A user", accountType: type, site: new URL(request.url).origin });
+  // Tell the admin team (owners and admins). Your own feedback doesn't email you.
+  for (const to of await adminEmails(db, u.id)) await queueEmail(db, env, "feedback", to, { feedbackKind: kind, rating, message: message.slice(0, 1500), page, from: u.name || "A user", accountType: type, site: new URL(request.url).origin });
   return json({ ok: true, id });
 }
 
