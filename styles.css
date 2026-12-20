@@ -3347,3 +3347,14 @@ body.rw { background: var(--bg, #f4f6f2); margin: 0; font-family: "DM Sans", sys
 b.bad { color: #9b2c1d; }
 .tag.tag-ea { background: #fff4d6; color: #7a5200; }
 .tag.tag-verified { background: #e8f1fb; color: #1f4f8a; font-weight: 700; }
+
+/* Learning from you (js/learning.js) */
+.jc-badge.jc-badge-ea { background: #fff4d6; color: #7a5200; }
+.jc-badge.jc-badge-verified { background: #e8f1fb; color: #1f4f8a; font-weight: 700; }
+.jc-badge.jc-badge-foryou { background: #f3e8ff; color: #5b2a86; font-weight: 700; }
+.learn-panel { margin-top: 18px; padding: 20px 22px; }
+.learn-panel h2 { font-size: 18px; margin: 0 0 8px; }
+.learn-panel h4 { margin: 6px 0 4px; font-size: 14px; }
+.learn-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.learn-cols ul { margin: 0; padding-left: 18px; }
+@media (max-width: 600px) { .learn-cols { grid-template-columns: 1fr; } }

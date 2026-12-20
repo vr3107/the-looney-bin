@@ -668,6 +668,9 @@ function renderJobs() {
           (b.roleScore || 0) - (a.roleScore || 0) ||
           new Date(b.published) - new Date(a.published),
       );
+    // "Picked for you": the personal model's ranking (js/learning.js).
+    else if (sort === "foryou")
+      arr = [...arr].sort((a, b) => (b.forYou?.rank || 0) - (a.forYou?.rank || 0) || b.match - a.match);
     else
       arr = [...arr].sort(
         (a, b) =>
