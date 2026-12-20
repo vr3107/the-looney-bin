@@ -11,15 +11,16 @@ import { now } from "../core.js";
 export const BUDGET = { steps: 6, calls: 8, stepMs: 25_000 };
 const DAILY_DEFAULT = 60;
 
+const matchInputs = {
+  job_intelligence: (s) => ({ job: s.job }),
+  resume_intelligence: (s) => ({ resume: s.resume }),
+  matching_intelligence: (s) => ({ job: s.job, resume: s.resume, job_profile: s.out.job_intelligence, resume_profile: s.out.resume_intelligence }),
+};
 export const WORKFLOWS = {
   match_analysis: {
     stages: [["job_intelligence", "resume_intelligence"], ["matching_intelligence"]],
     // What each agent receives, from the loaded inputs and earlier outputs.
-    input: {
-      job_intelligence: (s) => ({ job: s.job }),
-      resume_intelligence: (s) => ({ resume: s.resume }),
-      matching_intelligence: (s) => ({ job: s.job, resume: s.resume, job_profile: s.out.job_intelligence, resume_profile: s.out.resume_intelligence }),
-    },
+    input: matchInputs,
     result: (s) => ({
       ...s.out.matching_intelligence,
       job: { id: s.job.id, title: s.job.title, company: s.job.company },
@@ -27,6 +28,23 @@ export const WORKFLOWS = {
       requirements: { must_have: s.out.job_intelligence?.must_have || [], nice_to_have: s.out.job_intelligence?.nice_to_have || [], responsibilities: s.out.job_intelligence?.responsibilities || [], seniority: s.out.job_intelligence?.seniority, years_required: s.out.job_intelligence?.years_required, workplace: s.out.job_intelligence?.workplace },
       resume_profile: { years_total: s.out.resume_intelligence?.years_total, roles: s.out.resume_intelligence?.roles || [], ambiguities: s.out.resume_intelligence?.ambiguities || [] },
     }),
+  },
+  // Release 3. Ends with a proposal the person approves (POST /api/ai/tasks/:id/approve).
+  tailor_for_job: {
+    stages: [["job_intelligence", "resume_intelligence"], ["matching_intelligence"], ["resume_optimization"]],
+    input: { ...matchInputs, resume_optimization: (s) => ({ job: s.job, resume: s.resume, job_profile: s.out.job_intelligence, match: s.out.matching_intelligence }) },
+    status: (r) => (r.edits?.length ? "needs_approval" : r.failed ? "failed" : "done"),
+    result: (s) => ({ ...s.out.resume_optimization, job: { id: s.job.id, title: s.job.title, company: s.job.company }, resume: { id: s.resume.id, name: s.resume.name }, match_before: s.out.matching_intelligence?.score }),
+  },
+  application_draft: {
+    stages: [["application_intelligence"]],
+    input: { application_intelligence: (s) => ({ job: s.job, resume: s.resume, form: s.form }) },
+    result: (s) => ({ ...s.out.application_intelligence, job: { id: s.job.id, title: s.job.title, company: s.job.company }, resume: { id: s.resume.id, name: s.resume.name } }),
+  },
+  career_advice: {
+    stages: [["career_advisor"]],
+    input: { career_advisor: (s) => ({ resume: s.resume, jobs: s.jobs, question: s.question }) },
+    result: (s) => ({ ...s.out.career_advisor, resume: { id: s.resume.id, name: s.resume.name } }),
   },
 };
 
@@ -75,7 +93,15 @@ export async function runTask({ env, user, task, inputs, flags, waitUntil }) {
             reason = null;
           try {
             if (off.has(id)) throw new Error("agent_off");
-            res = await withTimeout(agent.run(ctx, input), BUDGET.stepMs);
+            try {
+              res = await withTimeout(agent.run(ctx, input), BUDGET.stepMs);
+            } catch (e) {
+              // One retry after a short pause for a temporary provider problem (busy, 5xx, timeout).
+              if (e?.quotaLimit || e?.budget || e?.quota || !/busy|timeout|5\d\d|overload|unavailable|fetch failed|step_timeout/i.test(String(e?.message) + (e?.busy ? " busy" : ""))) throw e;
+              await new Promise((r) => setTimeout(r, 1500));
+              res = await withTimeout(agent.run(ctx, input), BUDGET.stepMs);
+              reason = "retried once";
+            }
             if (res?.output?.cached) status = "ok";
           } catch (e) {
             if (e?.quotaLimit) throw e; // stop the task: the person is out of AI calls for today
@@ -86,14 +112,15 @@ export async function runTask({ env, user, task, inputs, flags, waitUntil }) {
           state.out[id] = res.output;
           await db
             .prepare("INSERT INTO ai_task_steps (task_id, seq, agent, agent_version, prompt_version, status, output, checks, ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(task.id, mySeq, id, agent.version, agent.prompt || null, status, JSON.stringify(res.output).slice(0, 200_000), JSON.stringify({ ...(res.checks || {}), ...(reason ? { fallback_reason: reason } : {}), ...(res.model ? { model: res.model } : {}) }), Date.now() - t0)
+            .bind(task.id, mySeq, id, agent.version, agent.prompt || null, status, JSON.stringify(res.output).slice(0, 200_000), JSON.stringify({ ...(res.checks || {}), ...(reason ? { [status === "fallback" ? "fallback_reason" : "note"]: reason } : {}), ...(res.model ? { model: res.model } : {}) }), Date.now() - t0)
             .run();
         }),
       );
     }
-    const result = wf.result(state);
-    await setTask(db, task.id, { status: "done", result: JSON.stringify(result) });
-    return { status: "done", result };
+    const result = wf.result(state),
+      status = wf.status ? wf.status(result) : "done";
+    await setTask(db, task.id, { status, result: JSON.stringify(result), ...(status === "failed" ? { error: "agent_failed" } : {}) });
+    return { status, result };
   } catch (e) {
     const code = e?.quotaLimit ? "daily_ai_limit" : e?.budget ? "budget_exceeded" : "task_failed";
     console.warn("ai task failed", task.id, code, String(e?.message || e).slice(0, 160));

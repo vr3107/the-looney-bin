@@ -1,7 +1,7 @@
 // Tools the AI v2 agents may use. Every reader is bound to the signed-in user when the context is
 // built (context.js), so an agent can never name another user's data. There are no write tools:
 // agents return results and proposals; people decide what is saved.
-import { doc, pickResume, resumeName, resumeText, ToolError } from "../mcp-tools.js";
+import { doc, docs, pickResume, resumeName, resumeText, ToolError } from "../mcp-tools.js";
 import { atsBreakdown, atsJobProfile, atsResumeSections, atsResumeYears } from "../match-core.generated.js";
 import { sha256Hex, now } from "../core.js";
 import { embed as embedRaw } from "./runtime.js";
@@ -15,13 +15,22 @@ export function bindTools(env, user, usage) {
     uid = user.id;
   return {
     // A saved job (by id) or a job the person is looking at (public posting text, trimmed).
-    async read_job({ job_id, job }) {
+    async read_job({ job_id, job, allowShort = false }) {
       let j = job_id ? await doc(db, uid, "job", job_id) : null;
       if (!j && job) j = job;
       if (!j) throw new ToolError("job_not_found");
       const out = { id: j.id || null, title: clip(j.title, 240), company: clip(j.company, 240), location: clip(j.location, 240), url: clip(j.url, 500), description: clip(j.description, MAX_JOB), tags: Array.isArray(j.tags) ? j.tags.slice(0, 20).map((t) => clip(t, 60)) : [] };
-      if (out.description.replace(/\s+/g, " ").trim().split(" ").length < 30) throw new ToolError("job_too_short");
+      if (!allowShort && out.description.replace(/\s+/g, " ").trim().split(" ").length < 30) throw new ToolError("job_too_short");
       return out;
+    },
+    // The person's saved jobs with enough text to compare (newest first), for Career Advisor.
+    async read_saved_jobs({ limit = 15 } = {}) {
+      const all = await docs(db, uid, "job");
+      return all
+        .filter((j) => j.status !== "Rejected" && String(j.description || "").split(/\s+/).length >= 40)
+        .sort((a, b) => (b.updatedAt || b.appliedAt || b.savedAt || 0) - (a.updatedAt || a.appliedAt || a.savedAt || 0))
+        .slice(0, limit)
+        .map((j) => ({ id: j.id, title: clip(j.title, 240), company: clip(j.company, 240), description: clip(j.description, MAX_JOB), tags: [] }));
     },
     async read_resume({ resume_id }) {
       let r;

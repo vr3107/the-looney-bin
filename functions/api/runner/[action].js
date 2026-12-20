@@ -4,6 +4,7 @@
 // POST /api/runner/report   → jobs sent per alert, emails sent, devices that no longer exist
 import { json, fail, readJson, now, adminEmails, sha256Hex } from "../../_lib/core.js";
 import { vapidKeys } from "../../_lib/alerts.js";
+import { aiCleanup } from "../../_lib/ai/cleanup.js";
 
 // Jobs already sent are remembered this long, so they're never announced twice. (Jobs that were
 // checked but not sent are remembered by the check itself, in its GitHub Actions cache, to keep
@@ -98,6 +99,8 @@ export async function onRequestPost({ request, env, data, params }) {
   const db = env.DB,
     { body, error } = await readJson(request, 2_000_000);
   if (error) return error;
+  // AI records past their retention, once a day.
+  await aiCleanup(db).catch((e) => console.warn("ai cleanup failed", e?.message));
   const t = now(),
     stmts = [];
   // An outage the check saw (the site was unreachable, so it reports once it's back).

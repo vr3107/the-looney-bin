@@ -110,6 +110,7 @@ export async function withShortRetry(call) {
     return call();
   }
 }
+export const gatewayOpts = (env) => (env.AI_GATEWAY_ID ? [{ gateway: { id: String(env.AI_GATEWAY_ID) } }] : []);
 // Every configured provider/model, in the order they are tried.
 // Options (AI v2): models = the Workers AI list to use (default MODELS, today's tailoring order);
 // groq = "first" (default, today's behavior), "last" or "off".
@@ -125,7 +126,8 @@ export function aiProviders(env, maxTokens, { models = MODELS, groq = "first" } 
           withShortRetry(() => chatCompletion({ baseUrl: GROQ_BASE_URL, apiKey: env.GROQ_API_KEY, model: m, system, user, maxTokens: Math.min(maxTokens, GROQ_MAX_TOKENS), extra: /gpt-oss|qwen3/.test(m) ? { reasoning_effort: "low" } : {} })),
       });
   if (env.AI?.run)
-    for (const model of models) cfList.push({ name: "cloudflare", model, run: (system, user, m) => env.AI.run(m, modelInput(m, system, user, maxTokens)) });
+    // With AI_GATEWAY_ID set, calls go through Cloudflare AI Gateway (logs, caching, rate limits).
+    for (const model of models) cfList.push({ name: "cloudflare", model, run: (system, user, m) => env.AI.run(m, modelInput(m, system, user, maxTokens), ...gatewayOpts(env)) });
   return groq === "last" ? [...cfList, ...groqList] : [...groqList, ...cfList];
 }
 // Short, key-free description of why a provider failed (shown in "attempts").

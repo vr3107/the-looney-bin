@@ -4,7 +4,7 @@
 //   embed(env, texts, usage)  – embeddings for semantic matching
 // opts.usage = { db, userId, taskId, feature, waitUntil, beforeCall } records an ai_usage row per call;
 // beforeCall() runs before each model call (the orchestrator uses it for the daily quota and budget).
-import { aiProviders, getModelText, parseModelJson, failureNote } from "./providers.js";
+import { aiProviders, getModelText, parseModelJson, failureNote, gatewayOpts } from "./providers.js";
 import { tierModels } from "./models.js";
 import { logUsage, tokensOf } from "./usage.js";
 
@@ -65,7 +65,7 @@ export async function embed(env, texts, usage) {
     out = [];
   for (let i = 0; i < texts.length; i += 50) {
     const batch = texts.slice(i, i + 50).map((t) => String(t).slice(0, 2000));
-    const result = await tracked({ name: "cloudflare", model, run: (s, u, m) => env.AI.run(m, { text: batch }) }, "", "", usage);
+    const result = await tracked({ name: "cloudflare", model, run: (s, u, m) => env.AI.run(m, { text: batch }, ...gatewayOpts(env)) }, "", "", usage);
     const data = result?.data;
     if (!Array.isArray(data) || data.length !== batch.length) throw new Error("Unexpected embedding response");
     for (const v of data) out.push(Float32Array.from(v));

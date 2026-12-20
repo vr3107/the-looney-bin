@@ -24,3 +24,7 @@ jobs:
       # and the AI v2 agents drop unsupported claims and fall back cleanly. No real model is called.
       - name: AI contract tests
         run: node scripts/ai-contract-tests.mjs
+      # Cloudflare bundles Functions with esbuild, which rejects some code that node --check accepts
+      # (for example a stray "}," that turns an object key into a label).
+      - name: Bundle-parse Functions
+        run: for f in $(git ls-files 'functions/**/*.js'); do npx --yes esbuild@0.24.0 "$f" --log-level=error > /dev/null || exit 1; done

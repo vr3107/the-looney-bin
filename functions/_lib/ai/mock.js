@@ -48,6 +48,29 @@ export function mockAI() {
         skills.push({ skill: "COBOL", quote: "wrote COBOL for 20 years" }); // invented: must be dropped
         return { response: JSON.stringify({ roles, skills, ambiguities: [] }) };
       }
+      if (/expert technical resume writer/.test(sys)) {
+        // Tailoring: one good edit, one that invents a tool, one that inflates a number, one on a date line.
+        const lines = (JSON.parse(user).resumeLines || "").split("\n"),
+          find = (re) => lines.findIndex((l) => re.test(l)) + 1,
+          bullet = find(/^L\d+: \s*[-•]/),
+          dated = find(/(19|20)\d{2}/);
+        const edits = [];
+        if (bullet) edits.push({ line: bullet, op: "replace", section: "experience", text: lines[bullet - 1].replace(/^L\d+: /, "") + " for analytics teams", reason: "job wording" });
+        if (bullet) edits.push({ line: bullet, op: "insert_after", section: "experience", text: "- Built streaming jobs with Flink and Kubernetes", reason: "invented" });
+        if (bullet) edits.push({ line: bullet, op: "insert_after", section: "experience", text: "- Cut costs by 87% across 400 pipelines", reason: "inflated" });
+        if (dated) edits.push({ line: dated, op: "replace", section: "experience", text: "Lead Data Engineer, 2015 - Present", reason: "protected" });
+        return { response: JSON.stringify({ overview: "Positioned for the role.", edits }) };
+      }
+      if (/draft answers to a job application form/.test(sys)) {
+        const qs = [...user.matchAll(/- name: (.+)\n  question: (.+)/g)].map((m) => ({ name: m[1], label: m[2] }));
+        const r = fenced(user, "RESUME"),
+          line = r.split("\n").find((l) => /Python|SQL|pipelines/i.test(l)) || r.split("\n")[0];
+        return { response: JSON.stringify({ answers: qs.map((q) => (/why|interest|experience/i.test(q.label) ? { name: q.name, value: "I build data pipelines in Python and SQL.", quote: line.replace(/^[-•\s]+/, "").split(" ").slice(0, 8).join(" ") } : { name: q.name, value: "Yes", quote: "made-up quote that is not in the resume" })) }) };
+      }
+      if (/practical career coach/.test(sys)) {
+        const gaps = JSON.parse(fenced(user, "GAPS") || "[]");
+        return { response: JSON.stringify({ summary: "Focus on the skills most of your saved jobs ask for.", priorities: [...gaps.slice(0, 2).map((g) => ({ skill: g.skill, why: `In ${g.jobs} jobs.`, how: "Build a small project." })), { skill: "Underwater basket weaving", why: "x", how: "y" }], interview_questions: [{ question: "Walk me through a pipeline you built.", why: "Depth" }] }) };
+      }
       return { response: "{}" };
     },
   };

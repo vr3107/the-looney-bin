@@ -13,9 +13,9 @@ doc in the project. This file tracks what is built.
 | Release | Contents | State |
 | --- | --- | --- |
 | 1. Foundation | Shared runtime, model tiers, usage log, server claim check (report only), flags, admin usage, contract tests in CI | Built |
-| 2. Intelligence agents | Job Intelligence, Resume Intelligence, Matching Intelligence (embeddings), orchestrator, `/api/ai/tasks`, "Deep match analysis" in job details, MCP `analyze_match` | Built; on for owners and admins |
-| 3. Action agents | Resume Optimization (shadow first), approvals, Application Intelligence, Career Advisor | Planned |
-| 4. Hardening | Retries, cleanup, AI Gateway, evaluation set, `semantic_similarity` learning feature | Planned |
+| 2. Intelligence agents | Job Intelligence, Resume Intelligence, Matching Intelligence (embeddings), orchestrator, `/api/ai/tasks`, "Deep match analysis" in job details, MCP `analyze_match` | Built; on for everyone |
+| 3. Action agents | Resume Optimization (proposal → approve → saved with the job), Application Intelligence (Easy Apply drafts), Career Advisor ("What should I learn next?") | Built; on for everyone |
+| 4. Hardening | One retry per step on temporary errors, daily cleanup, optional AI Gateway, ✓/✗ pair labels + export + Python lab (`lab/`) | Built. Not done: the `semantic_similarity` learning feature (it would need a deep analysis for every job; revisit once analyses are common) |
 
 ## Files
 
@@ -37,6 +37,17 @@ doc in the project. This file tracks what is built.
 | `js/ai-tasks.js` | Deep match analysis panel; Admin › AI (v2) |
 | `scripts/ai-contract-tests.mjs`, `scripts/ai-agent-tests.mjs` | Golden tests for `/api/tailor` and `/api/assistant`; agent checks |
 
+## Workflows
+
+| Type | Agents | Ends with |
+| --- | --- | --- |
+| `match_analysis` | Job + Resume Intelligence → Matching Intelligence | Result in job details |
+| `tailor_for_job` | the above → Resume Optimization | `needs_approval`; `POST /api/ai/tasks/:id/approve { accept, edits }` saves the kept edits as a tailored version with the (saved) job, through the same save and invention check as MCP `save_tailored_resume` |
+| `application_draft` | Application Intelligence | Draft answers filled into the Easy Apply form; the person edits and submits |
+| `career_advice` | Career Advisor (gaps counted by code over up to 15 saved jobs) | Priorities, strengths, interview questions in My profile |
+
+Resume Optimization drops, on the server, any edit that adds a named tool or skill the resume doesn't show, changes a protected line (contact details, date lines, education), or adds a number that isn't in the resume. Application Intelligence never answers demographic, authorization, sponsorship, salary, consent or legal questions, and every answer must quote the resume.
+
 ## match_analysis
 
 1. Job Intelligence and Resume Intelligence run side by side. Rules first (the same code as the
@@ -54,7 +65,8 @@ doc in the project. This file tracks what is built.
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `AI_V2` (Pages variable, or Admin › AI) | `off`, `owner`, `on` | `owner` |
+| `AI_V2` (Pages variable, or Admin › AI) | `off`, `owner`, `on` | `on` |
+| `AI_GATEWAY_ID` | an AI Gateway name in your Cloudflare account | none (direct calls) |
 | `AI_AGENTS_OFF` | agent ids, comma-separated | none |
 | `AI_MODEL_FAST`, `AI_MODEL_QUALITY`, `AI_MODEL_EMBED` | model ids | see `models.js` |
 | `AI_SEMANTIC_MIN` | 0–1 | 0.64 |

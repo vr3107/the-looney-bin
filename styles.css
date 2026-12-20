@@ -3462,3 +3462,17 @@ b.bad { color: #9b2c1d; }
 .ai2-table th, .ai2-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #eef1ec; }
 .ai2 .m-chip:not(.m-good):not(.m-weak):not(.m-miss) { background: #f3f5f1; border-color: #e3e7e1; }
 .ai2-near { font-size: 12px; color: #6b746b; margin-top: 8px; } .ai2-near ul { margin: 4px 0 0; padding-left: 18px; }
+.ai2-tailor { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #d6dcd3; }
+.ai2-edits { padding-left: 18px; font-size: 13.5px; }
+.ai2-edits li { margin-bottom: 10px; }
+.ai2-edits del { display: block; color: #8a2c2c; opacity: .8; }
+.ai2-edits textarea { width: 100%; box-sizing: border-box; border: 1px solid #cfe6d6; border-radius: 8px; padding: 6px 8px; font: 13.5px/1.4 var(--sans, system-ui); background: #f6fbf7; }
+.ai2-edits small { display: block; color: #6b746b; font-size: 12px; }
+.ai2-keep { float: right; font-size: 12px; }
+.ai2-msg { margin-left: 10px; font-size: 13px; }
+.ai2-ea { margin: 6px 0 14px; padding: 10px 12px; border: 1px dashed #c9d8cc; border-radius: 12px; }
+.ai2-ea small { display: block; margin-top: 4px; color: #6b746b; }
+.ai2-ea-note { display: block; font-size: 12px; margin-top: 4px; }
+.ai2-ea-ok { color: #1f5e33; } .ai2-ea-you { color: #7a5600; }
+.ai2-career .lb-row input { flex: 1; }
+.ai2-pair { display: block; font-size: 12px; color: #6b746b; margin-top: 4px; } .ai2-pair button { border: 1px solid #dfe5dd; background: #fff; border-radius: 6px; margin-left: 4px; cursor: pointer; padding: 0 6px; }

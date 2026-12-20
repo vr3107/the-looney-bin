@@ -12,8 +12,17 @@ export class TaskError extends Error {
     this.status = status;
   }
 }
-const AVAILABLE = new Set(Object.keys(WORKFLOWS)); // Release 3 adds tailor_for_job, application_draft, career_advice
-const PLANNED = new Set(["tailor_for_job", "application_draft", "career_advice"]);
+const AVAILABLE = new Set(Object.keys(WORKFLOWS));
+const PLANNED = new Set();
+// Easy Apply questions sent by the browser (the employer's public form), trimmed and checked.
+function cleanForm(form) {
+  const qs = Array.isArray(form?.questions) ? form.questions.slice(0, 40) : [];
+  return {
+    questions: qs
+      .filter((q) => q && typeof q.name === "string" && typeof q.label === "string")
+      .map((q) => ({ name: q.name.slice(0, 200), label: q.label.slice(0, 300), required: !!q.required, type: ["text", "textarea", "select", "multiselect", "file"].includes(q.type) ? q.type : "text", options: Array.isArray(q.options) ? q.options.slice(0, 60).map((o) => ({ value: String(o?.value ?? "").slice(0, 200), label: String(o?.label ?? "").slice(0, 200) })) : [] })),
+  };
+}
 
 // Validates, loads the owner's inputs, writes the task row and starts it. Returns { task, run }.
 export async function startTask({ env: realEnv, user, type, input = {}, waitUntil }) {
@@ -31,16 +40,27 @@ export async function startTask({ env: realEnv, user, type, input = {}, waitUnti
   const job_id = typeof input.job_id === "string" ? input.job_id.slice(0, 160) : null,
     resume_id = typeof input.resume_id === "string" ? input.resume_id.slice(0, 160) : null,
     job = input.job && typeof input.job === "object" ? { title: String(input.job.title || "").slice(0, 240), company: String(input.job.company || "").slice(0, 240), location: String(input.job.location || "").slice(0, 240), url: String(input.job.url || "").slice(0, 500), description: String(input.job.description || "").slice(0, 20_000), id: null } : null;
-  if (!job_id && !job) throw new TaskError("input_invalid");
   const tools = bindTools(env, user, {});
   let loaded;
   try {
-    loaded = { job: await tools.read_job({ job_id, job }), resume: await tools.read_resume({ resume_id }) };
+    if (type === "career_advice") {
+      loaded = { resume: await tools.read_resume({ resume_id }), jobs: await tools.read_saved_jobs({ limit: 15 }), question: String(input.question || "").slice(0, 500) };
+      if (loaded.jobs.length < 2) throw new TaskError("not_enough_saved_jobs", 400);
+    } else {
+      if (!job_id && !job) throw new TaskError("input_invalid");
+      if (type === "tailor_for_job" && !job_id) throw new TaskError("job_must_be_saved", 400);
+      loaded = { job: await tools.read_job({ job_id, job, allowShort: type === "application_draft" }), resume: await tools.read_resume({ resume_id }) };
+      if (type === "application_draft") {
+        loaded.form = cleanForm(input.form);
+        if (!loaded.form.questions.length) throw new TaskError("input_invalid");
+      }
+    }
   } catch (e) {
+    if (e instanceof TaskError) throw e;
     throw new TaskError(e?.message === "job_too_short" ? "job_too_short" : "not_found", e?.message === "job_too_short" ? 400 : 404);
   }
   const task = { id: uid(), type };
-  await db.prepare("INSERT INTO ai_tasks (id, user_id, type, status, input, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)").bind(task.id, user.id, type, JSON.stringify({ job_id: loaded.job.id, job_title: loaded.job.title, resume_id: loaded.resume.id }), now(), now()).run();
+  await db.prepare("INSERT INTO ai_tasks (id, user_id, type, status, input, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)").bind(task.id, user.id, type, JSON.stringify({ job_id: loaded.job?.id || null, job_title: loaded.job?.title || null, resume_id: loaded.resume.id, ...(loaded.jobs ? { jobs: loaded.jobs.length } : {}) }), now(), now()).run();
   const run = runTask({ env, user, task, inputs: loaded, flags, waitUntil });
   if (waitUntil) waitUntil(run.catch(() => {}));
   return { task, run };

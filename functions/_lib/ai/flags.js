@@ -1,6 +1,6 @@
 // AI v2 switches. Pages variables set the defaults (they apply on the next deployment); the
 // settings row "ai_flags", changed in Admin › AI, overrides them within a minute, with no deploy.
-//   AI_V2          off | shadow | owner | on   (owner = owners and admins only)
+//   AI_V2          off | shadow | owner | on   (owner = owners and admins only; default on)
 //   AI_TAILOR_V2   0 | 1                       (Release 3)
 //   AI_AGENTS_OFF  comma-separated agent ids to switch off
 const MODES = new Set(["off", "shadow", "owner", "on"]);
@@ -12,7 +12,7 @@ export async function getFlags(env, db) {
     const row = await db.prepare("SELECT value FROM settings WHERE key = 'ai_flags'").first();
     saved = row ? JSON.parse(row.value) : {};
   } catch {}
-  const v2 = MODES.has(saved.v2) ? saved.v2 : MODES.has(env.AI_V2) ? env.AI_V2 : "owner";
+  const v2 = MODES.has(saved.v2) ? saved.v2 : MODES.has(env.AI_V2) ? env.AI_V2 : "on";
   const value = {
     v2,
     tailorV2: String(saved.tailorV2 ?? env.AI_TAILOR_V2 ?? "0") === "1",

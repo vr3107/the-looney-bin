@@ -476,7 +476,6 @@ var ATS_EVIDENCE = {
   "data warehousing": ["data warehouse", "snowflake", "redshift", "bigquery", "synapse"],
   "data modeling": ["dimensional modeling", "data models", "star schema", "schema design"],
   "data visualization": ["dashboards", "tableau", "power bi", "looker"],
-  "ci/cd": ["github actions", "gitlab ci", "jenkins"],
   "machine learning": ["ml models", "ml model", "ml pipelines"],
   "single sign-on": ["sso"],
   "sso": ["single sign-on"],

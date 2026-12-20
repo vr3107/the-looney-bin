@@ -118,6 +118,8 @@ ${form.note ? `<p class="help">${esc(form.note)}</p>` : ""}
 <p class="help">Pressing Submit sends your name, contact details, resume, cover letter and answers to <b>${esc(form.company)}</b> through their ${esc(PROVIDER[form.provider] || "hiring")} system.</p>
 <div id="ea-status" class="lb-status" role="status" aria-live="polite"></div>
 <div class="modalactions">${form.url ? `<a class="btn" href="${esc(form.url)}" target="_blank" rel="noopener">Apply on their site ↗</a>` : ""}<button type="button" class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="ea-submit"${blockers || !resumes.length ? " disabled" : ""}>Submit application</button></div></form>`;
+    // AI v2 (js/ai-tasks.js) may offer to draft answers from the resume.
+    window.dispatchEvent(new CustomEvent("lb:easyapply-form", { detail: { job, form } }));
     $("ea-form").onsubmit = (e) => {
       e.preventDefault();
       submit(job, form);

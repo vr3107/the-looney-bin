@@ -53,3 +53,74 @@ export function reportClaims({ lines = [], notes = "", keywords = [], job = {}, 
   }
   return { edits: edits.length, flagged, terms: [...terms].slice(0, 12) };
 }
+
+// Resume edits from a model ({ line, op, text }): keep only those that are safe to propose.
+// Dropped: bad line numbers or ops; protected lines (contact details, date lines, education and
+// certifications); named terms the resume, facts and confirmed keywords don't support; numbers that
+// appear nowhere in the resume or facts (no inflated metrics).
+const CONTACT = /@|https?:|www\.|linkedin\.com|github\.com|\(\d{3}\)|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/i,
+  DATE_LINE = /\b(19|20)\d{2}\b|\bpresent\b/i,
+  BULLET = /^\s*(?:[•●▪*–-]|\d+[.)])\s+/;
+export function enforceEdits(lines, edits, { notes = "", keywords = [], job = {}, sectionOf = () => "" } = {}) {
+  const resume = lines.join("\n"),
+    allowed = `${resume} ${notes} ${keywords.join(" ")}`.toLowerCase(),
+    jobLower = `${job.title || ""} ${job.description || ""}`.toLowerCase(),
+    numbers = new Set((`${resume} ${notes}`.match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]+$/, ""))),
+    kept = [],
+    dropped = [];
+  for (const e of Array.isArray(edits) ? edits.slice(0, 80) : []) {
+    const line = Number(e?.line),
+      op = e?.op,
+      text = typeof e?.text === "string" ? e.text.trim().slice(0, 600) : "";
+    const drop = (reason, extra = {}) => dropped.push({ line, op, reason, ...extra });
+    if (!Number.isInteger(line) || line < 1 || line > lines.length) {
+      drop("line out of range");
+      continue;
+    }
+    if (!["replace", "insert_after", "delete"].includes(op)) {
+      drop("unknown operation");
+      continue;
+    }
+    if (op !== "delete" && !text) {
+      drop("empty text");
+      continue;
+    }
+    const orig = lines[line - 1],
+      section = sectionOf(line - 1);
+    if (op !== "insert_after" && (CONTACT.test(orig) || section === "education" || section === "certifications" || (DATE_LINE.test(orig) && !BULLET.test(orig)))) {
+      drop("protected line");
+      continue;
+    }
+    if (op === "delete") {
+      kept.push({ line, op, section: e.section || section, reason: String(e.reason || "").slice(0, 160) });
+      continue;
+    }
+    const terms = unsupportedTerms(text, allowed, jobLower);
+    if (terms.length) {
+      drop("adds something the resume doesn't show", { terms });
+      continue;
+    }
+    const newNums = (text.match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]+$/, "")).filter((n) => !numbers.has(n));
+    if (newNums.length) {
+      drop("adds a number that isn't in the resume", { terms: newNums });
+      continue;
+    }
+    kept.push({ line, op, text, section: e.section || section, reason: String(e.reason || "").slice(0, 160), keywords: Array.isArray(e.keywords) ? e.keywords.slice(0, 3).map((k) => String(k).slice(0, 60)) : [] });
+  }
+  return { kept, dropped };
+}
+// Applies edits to resume lines (1-based line numbers), bottom to top so numbers stay valid.
+export function applyEdits(lines, edits) {
+  const out = [...lines];
+  for (const e of [...edits].sort((a, b) => b.line - a.line || (a.op === "insert_after" ? -1 : 1))) {
+    if (e.op === "replace") out[e.line - 1] = keepBullet(out[e.line - 1], e.text);
+    else if (e.op === "insert_after") out.splice(e.line, 0, keepBullet(out[e.line - 1], e.text));
+    else if (e.op === "delete") out.splice(e.line - 1, 1);
+  }
+  return out;
+}
+// Keep the original line's bullet symbol when the model left it out.
+function keepBullet(orig, text) {
+  const m = String(orig || "").match(BULLET);
+  return !m || BULLET.test(text) ? text : m[0] + text;
+}

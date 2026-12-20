@@ -10,6 +10,9 @@ export default async function () {
   const { mockAI } = await imp("functions/_lib/ai/mock.js");
   const core = await imp("functions/_lib/match-core.generated.js");
   let bad = 0;
+  const { WORKFLOWS } = await imp("functions/_lib/ai/orchestrator.js");
+  const okWf = (c, m) => (console.log((c ? "PASS " : "FAIL ") + m), c || bad++);
+  okWf(["match_analysis", "tailor_for_job", "application_draft", "career_advice"].every((k) => WORKFLOWS[k]?.stages?.length) && Object.values(WORKFLOWS).every((w) => w.stages.flat().every((a) => AGENTS[a] && w.input[a])), "workflows: every stage names a registered agent with an input builder");
   const ok = (c, m) => (console.log((c ? "PASS " : "FAIL ") + m), c || bad++);
   const cache = new Map();
   const tools = {
@@ -44,6 +47,24 @@ export default async function () {
   ok(tools.is_named_tool("SQL Server") && tools.is_named_tool("Kafka") && !tools.is_named_tool("Database Migration"), "match: tool names told apart from concepts");
   const f = AGENTS.matching_intelligence.fallback(ctx, { job, resume });
   ok(f.output.semantic.length === 0 && f.output.score === m.output.score, "match: fallback keeps the score, no semantic claims");
+  // Resume Optimization: only safe edits survive; scores computed by code.
+  const tailorCtx = { ...ctx, tools: { ...tools, ats_breakdown: core.atsBreakdown } };
+  const t = await AGENTS.resume_optimization.run(tailorCtx, { job, resume, job_profile: j.output, match: m.output });
+  const reasons = t.output.dropped.map((d) => d.reason).join(" | ");
+  ok(t.output.edits.length === 1 && /analytics teams/.test(t.output.edits[0].text), `tailor: one safe edit kept (${t.output.edits.length})`);
+  ok(/doesn't show/.test(reasons) && /number/.test(reasons) && /protected/.test(reasons), "tailor: invented tool, inflated number and date-line edit dropped: " + reasons);
+  ok(typeof t.output.before_score === "number" && typeof t.output.after_score === "number" && /analytics teams/.test(t.output.tailored_text), "tailor: before/after scores and tailored text from code");
+  // Application Intelligence: sensitive questions never sent; unsupported answers dropped.
+  const form = { questions: [{ name: "q1", label: "Why are you interested in this role?", type: "textarea", options: [] }, { name: "q2", label: "Are you authorized to work in the US?", type: "select", options: [{ value: "1", label: "Yes" }] }, { name: "q3", label: "Do you have a security clearance?", type: "text", options: [] }, { name: "q4", label: "Gender", type: "select", options: [] }] };
+  const a = await AGENTS.application_intelligence.run({ ...ctx }, { job, resume, form });
+  const need = a.output.needs_user.map((n) => n.name).sort().join(",");
+  ok(a.output.answers.length === 1 && a.output.answers[0].name === "q1", "application: one supported answer drafted");
+  ok(need === "q2,q3,q4", `application: authorization, gender and unsupported questions left to the person (${need})`);
+  // Career Advisor: priorities only from counted gaps.
+  const jobs = [job, { ...job, title: "Data Engineer II", description: job.description + " Terraform and Kafka required." }, { ...job, title: "Analytics Engineer", description: "Analytics engineer. Requirements: dbt, Kafka, Looker and SQL. Build models for finance teams and partner with stakeholders across the company to deliver reliable dashboards every week." }];
+  const c = await AGENTS.career_advisor.run(ctx, { resume, jobs, question: "" });
+  ok(c.output.priorities.length >= 1 && !c.output.priorities.some((p) => /basket/i.test(p.skill)), "career: invented skill dropped from priorities");
+  ok(c.output.gaps.some((g) => /kafka/i.test(g.skill) && g.jobs >= 2), "career: gaps counted by code across saved jobs");
   // A model returning garbage falls back cleanly.
   const broken = { ...ctx, env: { AI: { run: async () => ({ response: "not json" }) } } };
   let threw = false;

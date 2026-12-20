@@ -1,6 +1,7 @@
 // Owners and admins: AI usage and switches.
 // GET  /api/ai/admin/usage?days=7  – calls, failures, latency and tokens by feature and model; task outcomes
 // GET  /api/ai/admin/flags         – current switches
+// GET  /api/ai/admin/export        – labelled semantic pairs for the Python lab (no resume text)
 // POST /api/ai/admin/flags { v2?, tailorV2?, agentsOff? } – takes effect within a minute, no deploy
 import { json, fail, readJson, now } from "../../../_lib/core.js";
 import { getFlags, setFlags, isStaff } from "../../../_lib/ai/flags.js";
@@ -10,6 +11,22 @@ export async function onRequestGet({ request, env, data, params }) {
   if (!isStaff(data.user)) return fail("forbidden", 403);
   const db = env.DB;
   if (params.action === "flags") return json({ flags: await getFlags(env, db), agents: Object.keys(AGENTS) });
+  // Labelled requirement/resume pairs for the Python lab (lab/semantic_threshold.py): similarity and
+  // the ✓/✗ verdict only, never resume text.
+  if (params.action === "export") {
+    const { results } = await db.prepare("SELECT f.verdict, f.detail, f.at, s.agent_version FROM ai_feedback f LEFT JOIN ai_task_steps s ON s.task_id = f.task_id AND s.agent = 'matching_intelligence' WHERE f.seq >= 100 ORDER BY f.at").all();
+    const pairs = results
+      .map((r) => {
+        try {
+          const d = JSON.parse(r.detail || "{}");
+          return d.kind === "pair" ? { requirement: String(d.requirement || "").slice(0, 80), similarity: Number(d.similarity), label: r.verdict === "accepted" ? 1 : 0, shown: !!d.shown, agent_version: r.agent_version || null, at: r.at } : null;
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    return new Response(JSON.stringify({ exported_at: new Date().toISOString(), threshold_now: Number(env.AI_SEMANTIC_MIN) || 0.64, pairs }, null, 2), { headers: { "Content-Type": "application/json", "Content-Disposition": 'attachment; filename="looney-bin-semantic-pairs.json"', "Cache-Control": "no-store" } });
+  }
   if (params.action !== "usage") return fail("not_found", 404);
   const days = Math.max(1, Math.min(90, Number(new URL(request.url).searchParams.get("days")) || 7)),
     since = now() - days * 86400;
